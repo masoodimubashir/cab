@@ -21,6 +21,20 @@ const LIMITS = {
   no_show_wait_minutes: { min: 1, max: 30, default: 5, unit: 'minutes', nullable: false },
   arrival_radius_m: { min: 30, max: 500, default: 100, unit: 'metres', nullable: false },
   position_retention_days: { min: 1, max: 30, default: 1, unit: 'days', nullable: false },
+  chat_visible_days: { min: 1, max: 30, default: 1, unit: 'days', nullable: false },
+  suggest_radius_m: { min: 200, max: 50000, default: 3000, unit: 'metres', nullable: false },
+  suggest_hours: { min: 1, max: 168, default: 24, unit: 'hours', nullable: false },
+  suggest_max: { min: 1, max: 20, default: 5, unit: 'carpools', nullable: false },
+  pickup_max_distance_m: { min: 50, max: 2000, default: 300, unit: 'metres', nullable: false },
+  min_ride_m: { min: 100, max: 10000, default: 300, unit: 'metres', nullable: false },
+  seats_max: { min: 1, max: 8, default: 6, unit: 'seats', nullable: false },
+  delay_minutes: { min: 1, max: 60, default: 10, unit: 'minutes', nullable: false },
+  code_max_attempts: { min: 1, max: 10, default: 3, unit: 'tries', nullable: false },
+  code_lock_minutes: { min: 1, max: 60, default: 5, unit: 'minutes', nullable: false },
+  message_max_chars: { min: 100, max: 5000, default: 1000, unit: 'characters', nullable: false },
+  messages_per_minute: { min: 1, max: 120, default: 20, unit: 'messages', nullable: false },
+  rating_min_count: { min: 1, max: 50, default: 3, unit: 'ratings', nullable: false },
+  changed_notice_hours: { min: 1, max: 168, default: 24, unit: 'hours', nullable: false },
 };
 
 function settings(over: Record<string, unknown> = {}) {
@@ -42,6 +56,20 @@ function settings(over: Record<string, unknown> = {}) {
     no_show_wait_minutes: 5,
     arrival_radius_m: 100,
     position_retention_days: 1,
+    chat_visible_days: 1,
+    suggest_radius_m: 3000,
+    suggest_hours: 24,
+    suggest_max: 5,
+    pickup_max_distance_m: 300,
+    min_ride_m: 300,
+    seats_max: 6,
+    delay_minutes: 10,
+    code_max_attempts: 3,
+    code_lock_minutes: 5,
+    message_max_chars: 1000,
+    messages_per_minute: 20,
+    rating_min_count: 3,
+    changed_notice_hours: 24,
     limits: LIMITS,
     upcoming_carpools: 0,
     carpools_on_the_road: 0,
@@ -164,6 +192,32 @@ describe('CarpoolSettingsComponent', () => {
     c.f.plan_push_hours = 6;
     c.save();
     expect(api.patch).toHaveBeenCalledOnceWith('/admin/carpool/settings', { plan_push_hours: 6, version: 'v1' });
+  });
+
+  it('offers Home suggestions and the rules moved from the server config, each with a tip (CL-098)', () => {
+    open();
+    expect(c.groups.find((g) => g.id === 'suggestions')!.rows.map((r) => r.key)).toEqual(['suggest_radius_m', 'suggest_hours', 'suggest_max']);
+    for (const k of ['chat_visible_days', 'suggest_radius_m', 'suggest_hours', 'suggest_max', 'pickup_max_distance_m', 'min_ride_m', 'seats_max',
+      'delay_minutes', 'code_max_attempts', 'code_lock_minutes', 'message_max_chars', 'messages_per_minute', 'rating_min_count', 'changed_notice_hours'] as const) {
+      expect(c.groups.some((g) => g.rows.some((r) => r.key === k))).withContext(k).toBeTrue();
+      expect(c.tip(k)).withContext(k).toContain('This setting');
+      expect(c.f[k]).withContext(k).toBe(settings()[k]);
+    }
+    expect(c.hint('suggest_radius_m')).toBe('200 to 50000. Default 3000.');
+    api.patch.and.returnValue(of({ data: settings({ version: 'v2', suggest_radius_m: 5000 }) }) as any);
+    c.f.suggest_radius_m = 5000;
+    c.save();
+    expect(api.patch).toHaveBeenCalledOnceWith('/admin/carpool/settings', { suggest_radius_m: 5000, version: 'v1' });
+  });
+
+  it('refuses messages visible for longer than chats are kept (client item 3)', () => {
+    open(settings({ chat_retention_days: 3, chat_visible_days: 2 }));
+    expect(c.err('chat_visible_days')).toBeNull();
+    c.f.chat_visible_days = 4;
+    expect(c.err('chat_visible_days')).toBe('Enter no more days than Chat retention.');
+    expect(c.invalid).toBeTrue();
+    c.f.chat_retention_days = 5;
+    expect(c.err('chat_visible_days')).toBeNull();
   });
 
   it('offers the three live-location numbers at the end of On the day (L1.5)', () => {

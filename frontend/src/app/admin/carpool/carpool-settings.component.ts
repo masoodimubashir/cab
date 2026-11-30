@@ -40,6 +40,21 @@ interface Values {
   no_show_wait_minutes: number;
   arrival_radius_m: number;
   position_retention_days: number;
+  /** CL-098: client items 1 and 3, and rules that used to be fixed in the server's config. */
+  chat_visible_days: number;
+  suggest_radius_m: number;
+  suggest_hours: number;
+  suggest_max: number;
+  pickup_max_distance_m: number;
+  min_ride_m: number;
+  seats_max: number;
+  delay_minutes: number;
+  code_max_attempts: number;
+  code_lock_minutes: number;
+  message_max_chars: number;
+  messages_per_minute: number;
+  rating_min_count: number;
+  changed_notice_hours: number;
 }
 type Key = keyof Values;
 
@@ -84,6 +99,20 @@ const TIPS: Record<Key | 'enabled' | 'banned_words', string> = {
   no_show_wait_minutes: "This setting decides how long a driver waits at a pickup before they can mark the rider as a no-show. The wait starts when the car reaches the pickup. Example: 5 minutes means the driver arrives at 8:40 and can mark a no-show from 8:45. If the driver's location is off, No-show is open any time.",
   arrival_radius_m: "This setting decides how close the car must be to a pickup to count as arrived. Example: 100 metres means the wait starts once the car is within 100 metres of the rider's pickup. Too small and a car parked across the road never counts; too large and it counts too early.",
   position_retention_days: "This setting decides how long we keep the driver's car positions from a ride. Riders see the car only during the ride. Example: 1 day means positions are deleted one day after they were recorded. The ride details still say whether the location was shared.",
+  chat_visible_days: "This setting decides how long riders and drivers can read a chat after its carpool is finished. After this many days the chat stays in their list, but its messages say they are no longer available. Dream Cabs keeps the messages until Chat retention deletes them, so this can't be longer than Chat retention. Example: 1 day visible and 7 days retention.",
+  suggest_radius_m: "This setting decides how close a carpool's route must pass to the rider for it to be suggested on the rider's Home. Example: 3,000 metres means carpools passing within 3 km of where the rider is now. If none pass that close, Home shows the soonest carpools in the rider's city instead.",
+  suggest_hours: "This setting decides how far ahead the rider's Home looks for carpools to suggest. Example: 24 hours means carpools leaving in the next day.",
+  suggest_max: "This setting decides how many suggested carpools the rider's Home shows at most. Example: 5 means the five nearest (or soonest).",
+  pickup_max_distance_m: "This setting decides how far from the route a pickup point may be when a rider or driver suggests another spot in chat. Example: 300 metres means the new spot must be within 300 metres of the carpool's route.",
+  min_ride_m: "This setting decides the shortest ride a rider can ask for. Example: 300 metres means the pickup must be at least 300 metres before the drop along the route.",
+  seats_max: "This setting decides the most seats a driver can offer in one carpool, and the most a rider can ask for. Example: 6. Carpools already published keep their seats.",
+  delay_minutes: "This setting decides how far the driver's delay button moves the departure time. The button shows it, for example \"+10 min\". Riders are told.",
+  code_max_attempts: "This setting decides how many wrong pickup codes the driver can enter for a rider before the code check locks. Example: 3 tries.",
+  code_lock_minutes: "This setting decides how long the code check stays locked after too many wrong codes. Example: 5 minutes.",
+  message_max_chars: "This setting decides the longest chat message, in characters. Example: 1,000 characters is about a short paragraph.",
+  messages_per_minute: "This setting decides how many chat messages one person can send in a minute, to stop spam. Example: 20 a minute.",
+  rating_min_count: "This setting decides how many ratings a driver needs before their average is shown to riders, so one early low rating doesn't define them. Example: 3 ratings.",
+  changed_notice_hours: "This setting decides how long a rider sees \"The driver changed this carpool\" on the carpool page after the driver changes or delays it. Example: 24 hours.",
   banned_words: "This list helps you block bad words in chat. Paste many at once, separated by commas or new lines. A message with one of these words shows dots instead. Switch a word off to pause it.",
 };
 interface Group { id: string; title: string; desc: string; rows: Row[] }
@@ -93,6 +122,9 @@ const KEYS: Key[] = [
   'auto_complete_hours', 'missed_departure_days', 'plan_grace_days', 'chat_retention_days',
   'plan_warning_days', 'plan_push_hours', 'report_retention_days', 'document_warning_days',
   'no_show_wait_minutes', 'arrival_radius_m', 'position_retention_days',
+  'chat_visible_days', 'suggest_radius_m', 'suggest_hours', 'suggest_max', 'pickup_max_distance_m', 'min_ride_m', 'seats_max',
+  'delay_minutes', 'code_max_attempts', 'code_lock_minutes', 'message_max_chars', 'messages_per_minute', 'rating_min_count',
+  'changed_notice_hours',
 ];
 /** Changing one of these reaches carpools that are already booked, so Save asks first. */
 const TIMING: Key[] = ['publish_horizon_days', 'start_early_minutes', 'pending_expire_minutes', 'missed_departure_days', 'plan_grace_days'];
@@ -106,7 +138,7 @@ const TIMING: Key[] = ['publish_horizon_days', 'start_early_minutes', 'pending_e
     <div class="page" *ngIf="s">
       <header>
         <h1 class="page__title">Carpool settings</h1>
-        <p class="page__sub">Every other carpool rule is fixed in the app. A change applies from the moment you save, including carpools already booked.</p>
+        <p class="page__sub">A change applies from the moment you save, including carpools already booked.</p>
       </header>
 
       <p class="notice notice--info" *ngIf="!s.can_edit">You can see these settings but not change them. Changing carpool settings, switching carpool on or off and editing banned words needs the Carpool settings permission.</p>
@@ -490,6 +522,18 @@ export class CarpoolSettingsComponent implements OnInit, OnDestroy {
       rows: [
         { key: 'search_distance_km', label: 'Search distance', help: "How far from a rider's pickup a carpool's route may pass." },
         { key: 'publish_horizon_days', label: 'Publish horizon', help: 'How many days ahead a driver can publish and a rider can search.' },
+        { key: 'min_ride_m', label: 'Shortest ride', help: 'How far before the drop the pickup must be, along the route.' },
+        { key: 'seats_max', label: 'Most seats', help: 'The most seats a driver can offer and a rider can ask for.' },
+      ],
+    },
+    {
+      id: 'suggestions',
+      title: "Suggestions on the rider's Home",
+      desc: "Carpools the rider's Home suggests under Find a carpool: those whose route passes near the rider, or, if none, the soonest in the rider's city.",
+      rows: [
+        { key: 'suggest_radius_m', label: 'Route passes within', help: 'How close to the rider a carpool must pass to be suggested.' },
+        { key: 'suggest_hours', label: 'Leaving within', help: 'How far ahead Home looks for carpools to suggest.' },
+        { key: 'suggest_max', label: 'Show at most', help: 'How many suggested carpools Home shows.' },
       ],
     },
     {
@@ -501,6 +545,11 @@ export class CarpoolSettingsComponent implements OnInit, OnDestroy {
         { key: 'pending_expire_minutes', label: 'Waiting request closes', help: 'A request still waiting once the car is on the road closes this long after its planned pickup.' },
         { key: 'auto_complete_hours', label: 'Auto-complete after', help: 'A started carpool nobody completes closes itself after this long.' },
         { key: 'missed_departure_days', label: 'Cancel a carpool nobody started', help: 'When a carpool the driver never started is cancelled. Riders and the driver are told.' },
+        { key: 'delay_minutes', label: 'Delay button', help: 'How far the driver\'s delay button moves the departure.' },
+        { key: 'changed_notice_hours', label: 'Changed notice shown for', help: 'How long riders see that the driver changed or delayed the carpool.' },
+        { key: 'pickup_max_distance_m', label: 'New pickup spot within', help: 'How far from the route a pickup suggested in chat may be.' },
+        { key: 'code_max_attempts', label: 'Wrong codes allowed', help: 'Wrong pickup codes before the code check locks.' },
+        { key: 'code_lock_minutes', label: 'Code lock', help: 'How long the code check stays locked.' },
         { key: 'no_show_wait_minutes', label: 'Wait before No-show', help: 'How long the driver waits at a pickup before No-show opens. Open any time when location is off.' },
         { key: 'arrival_radius_m', label: 'Arrival distance', help: 'How close to a pickup the car must be to count as arrived.' },
         { key: 'position_retention_days', label: 'Car positions kept for', help: "The driver's positions from a ride are deleted after this long." },
@@ -508,14 +557,18 @@ export class CarpoolSettingsComponent implements OnInit, OnDestroy {
     },
     {
       id: 'drivers-chats',
-      title: 'Plans, chats and reports',
-      desc: 'When drivers are warned about a plan ending, what happens after it ends, and how long chats and report text are kept.',
+      title: 'Plans, chats, ratings and reports',
+      desc: 'When drivers are warned about a plan ending, what happens after it ends, chat limits, how long chats and report text are kept, and when ratings show.',
       rows: [
         { key: 'plan_warning_days', label: 'Plan ending warning', help: 'How many days before a plan ends the driver app starts warning the driver.' },
         { key: 'plan_push_hours', label: 'Plan ending reminder', help: 'How many hours before a plan ends the driver gets one phone reminder. None when the next plan is waiting.' },
         { key: 'document_warning_days', label: 'Document expiry warning', help: 'How many days before a dated document (insurance) runs out the driver is warned in the app.' },
         { key: 'plan_grace_days', label: 'Plan grace', help: "Days after a plan's last day on which the driver's carpools still run. Later ones are cancelled." },
-        { key: 'chat_retention_days', label: 'Chat retention', help: 'Chats of finished carpools are deleted after this many days.' },
+        { key: 'chat_retention_days', label: 'Chat retention', help: 'Chats of finished carpools are deleted after this many days. Dream Cabs can read them until then.' },
+        { key: 'chat_visible_days', label: 'Messages visible for', help: 'Riders and drivers can read a finished chat this long. Then it stays listed without its messages.' },
+        { key: 'message_max_chars', label: 'Longest message', help: 'The most characters in one chat message.' },
+        { key: 'messages_per_minute', label: 'Messages a minute', help: 'How many messages one person can send in a minute.' },
+        { key: 'rating_min_count', label: 'Ratings before showing', help: "A driver's average shows after this many ratings." },
         { key: 'report_retention_days', label: 'Report text kept for', help: 'Closed reports keep the reported message and details this long, then the text is cleared.' },
       ],
     },
@@ -526,8 +579,9 @@ export class CarpoolSettingsComponent implements OnInit, OnDestroy {
     { id: 'availability', label: 'Availability' },
     ...(this.canBrand ? [{ id: 'app-tile', label: 'App tile' }] : []),
     { id: 'finding', label: 'Finding a carpool' },
+    { id: 'suggestions', label: 'Home suggestions' },
     { id: 'on-the-day', label: 'On the day' },
-    { id: 'drivers-chats', label: 'Plans, chats and reports' },
+    { id: 'drivers-chats', label: 'Plans, chats, ratings and reports' },
     { id: 'banned-words', label: 'Banned words' },
     { id: 'report-reasons', label: 'Report reasons' },
     { id: 'history', label: 'History' },
@@ -687,7 +741,10 @@ export class CarpoolSettingsComponent implements OnInit, OnDestroy {
     const v = this.f[k];
     const l = this.lim(k);
     if (v === null || v === undefined || (v as any) === '' || !Number.isInteger(Number(v))) return `Enter a whole number from ${l.min} to ${l.max}.`;
-    return Number(v) < l.min || Number(v) > l.max ? `Enter a value from ${l.min} to ${l.max}.` : null;
+    if (Number(v) < l.min || Number(v) > l.max) return `Enter a value from ${l.min} to ${l.max}.`;
+    // Client item 3: messages can't stay visible longer than chats are kept.
+    if (k === 'chat_visible_days' && Number(v) > Number(this.f.chat_retention_days)) return 'Enter no more days than Chat retention.';
+    return null;
   }
 
   get invalid(): boolean {
