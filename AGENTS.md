@@ -14,3 +14,8 @@ September 2026 release work, read `docs/Android-Release-Handoff.md` first, then
 The handoff is a dated record, not proof of current Console or production status.
 Update it when relevant work is completed, separating local evidence, user-reported
 status, and external verification. Never store passwords or private keys in notes.
+
+For anything carpool (backend `Carpool` folders, `routes/carpool.php`, app `pages/carpool/`,
+admin `admin/carpool/`), read `docs/carpool/README.md` first: code map, switches, payments and
+the rules for changing it. `docs/carpool/DECISIONS.md` and `ASSUMPTIONS.md` say how carpool
+behaves and what is unconfirmed; `docs/carpool/HANDOVER.md` lists the steps to ship and what is open.
