@@ -5,7 +5,7 @@ import { CarpoolPaymentResult, CarpoolPlan, CarpoolPlanState, CarpoolUpiOrder } 
 import { PlanView, bestValueId, daysLeft, perDay, planView, ringOffset } from './signup-look';
 
 /**
- * Carpool Plans: time-based, no commission, UPI only, no auto-renew
+ * Carpool Plans: time-based, no commission, paid online through Razorpay (any method the account has on), no auto-renew
  * (Carpool.md P4). Opened from Profile and the Home plan banner, or from the
  * approved status page while carpool is still closed. New look (mockup 1h, 1i,
  * W13): pick one plan, one docked Buy button; while a next plan waits, nothing to buy.
@@ -137,7 +137,6 @@ export class CarpoolPlansPage {
       name: 'Dream Cabs',
       description: `Carpool plan: ${plan.title}`,
       order_id: order.order_id,
-      method: { upi: true, card: false, netbanking: false, wallet: false, emi: false, paylater: false },
       handler: (res: CarpoolPaymentResult) => this.verify(plan, res),
       modal: { ondismiss: () => (this.buyingId = null) },
       theme: { color: '#00C06A' },

@@ -79,7 +79,7 @@
       <ion-spinner name="dots" *ngIf="buyingId !== null"></ion-spinner>
       <ng-container *ngIf="buyingId === null && selected">Buy {{ daysLabel(selected.days_count) }} · ₹{{ selected.amount | number: '1.0-2' }}</ng-container>
     </button>
-    <span class="sub">UPI only. No auto-renew.</span>
+    <span class="sub">Pay online. No auto-renew.</span>
   </div>
 </ion-footer>
 
