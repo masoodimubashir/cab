@@ -9,15 +9,6 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 573
         versionName "5.7.3"
-        // Carpool test build (./gradlew assembleDebug -PcarpoolTest): a separate app that installs next
-        // to the live one (own name, own data, never shown as an update) and may talk to http://localhost.
-        manifestPlaceholders = [appLabel: "@string/app_name", appCleartext: "false", appIcon: "@mipmap/ic_launcher", appRoundIcon: "@mipmap/ic_launcher_round"]
-        if (project.hasProperty('carpoolTest')) {
-            applicationIdSuffix ".carpooltest"
-            versionNameSuffix "-carpool-test"
-            // Placeholder name and icon for the test build; the real artwork comes later (Hardening-Log D).
-            manifestPlaceholders = [appLabel: "DC Carpool", appCleartext: "true", appIcon: "@mipmap/ic_launcher_carpooltest", appRoundIcon: "@mipmap/ic_launcher_carpooltest"]
-        }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
