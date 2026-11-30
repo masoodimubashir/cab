@@ -9,7 +9,7 @@
       <button *ngFor="let f of filters" [class.on]="f.key === filter" [attr.aria-pressed]="f.key === filter" (click)="pick(f.key)">{{ f.label }}</button>
     </nav>
 
-    <div class="center" *ngIf="loading"><ion-spinner name="crescent"></ion-spinner></div>
+    <div class="ls" *ngIf="loading" aria-busy="true" aria-label="Loading" style="padding:0"><div class="ls-card"><div class="ls-split"><i class="sk" style="width:130px;height:18px;border-radius:8px"></i><i class="sk" style="width:70px;height:22px;border-radius:11px"></i></div><div class="ls-rail"><span class="ls-dot"></span><i class="sk" style="width:62%;height:14px;border-radius:8px"></i><span class="ls-pin"></span><i class="sk" style="width:48%;height:14px;border-radius:8px"></i></div><div class="ls-split" style="margin-top:14px"><i class="sk" style="width:120px;height:13px;border-radius:8px"></i><i class="sk" style="width:54px;height:18px;border-radius:8px"></i></div></div><div class="ls-card"><div class="ls-split"><i class="sk" style="width:130px;height:18px;border-radius:8px"></i><i class="sk" style="width:70px;height:22px;border-radius:11px"></i></div><div class="ls-rail"><span class="ls-dot"></span><i class="sk" style="width:62%;height:14px;border-radius:8px"></i><span class="ls-pin"></span><i class="sk" style="width:48%;height:14px;border-radius:8px"></i></div><div class="ls-split" style="margin-top:14px"><i class="sk" style="width:120px;height:13px;border-radius:8px"></i><i class="sk" style="width:54px;height:18px;border-radius:8px"></i></div></div><div class="ls-card"><div class="ls-split"><i class="sk" style="width:130px;height:18px;border-radius:8px"></i><i class="sk" style="width:70px;height:22px;border-radius:11px"></i></div><div class="ls-rail"><span class="ls-dot"></span><i class="sk" style="width:62%;height:14px;border-radius:8px"></i><span class="ls-pin"></span><i class="sk" style="width:48%;height:14px;border-radius:8px"></i></div><div class="ls-split" style="margin-top:14px"><i class="sk" style="width:120px;height:13px;border-radius:8px"></i><i class="sk" style="width:54px;height:18px;border-radius:8px"></i></div></div></div>
 
     <ng-container *ngIf="!loading">
       <button class="hm-card" *ngFor="let l of items" (click)="open(l)">
@@ -21,7 +21,7 @@
           </ng-container>
           <ng-template #pastPill><span class="status" [class.muted-s]="l.status !== 'completed'">{{ ended(l) }}</span></ng-template>
         </span>
-        <span class="hm-route"><span class="hm-rail"><i></i><b></b><ion-icon name="location"></ion-icon></span><span>{{ l.start.name }}</span><span>{{ l.end.name }}</span></span>
+        <span class="hm-route"><span class="hm-rail"><i></i><b></b><i class="end"></i></span><span>{{ l.start.name }}</span><span>{{ l.end.name }}</span></span>
         <span class="hm-foot">
           <span *ngIf="filter !== 'past' || l.status === 'completed'"><ion-icon name="people-outline"></ion-icon>{{ l.seats_taken }} of {{ l.seats_total }} seats taken</span>
           <span *ngIf="filter === 'past' && l.status !== 'completed'" class="ell">{{ reason(l) }}</span>

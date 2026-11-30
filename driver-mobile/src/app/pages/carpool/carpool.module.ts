@@ -14,6 +14,7 @@ import { CarpoolDocumentsPage } from './driver/carpool-documents.page';
 import { CarpoolListingPage } from './driver/carpool-listing.page';
 import { CarpoolCodePage } from './driver/carpool-code.page';
 import { CarpoolRiderPage } from './driver/carpool-rider.page';
+import { CarpoolRequestPage } from './driver/carpool-request.page';
 import { CarpoolChatPage } from './chat/carpool-chat.page';
 import { CarpoolPickupPage } from './driver/carpool-pickup.page';
 import { CarpoolMapPickComponent } from './ui/carpool-map-pick.component';
@@ -47,6 +48,7 @@ function loadCarpoolFont(): void {
     CarpoolDocumentsPage,
     CarpoolListingPage,
     CarpoolRiderPage,
+    CarpoolRequestPage,
     CarpoolCodePage,
     CarpoolChatPage,
     CarpoolPickupPage,

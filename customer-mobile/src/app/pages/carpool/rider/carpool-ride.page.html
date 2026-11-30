@@ -9,7 +9,8 @@
     <button role="menuitem" class="danger" *ngFor="let m of menuItems" (click)="pick(m)"><ion-icon name="close-circle-outline"></ion-icon>{{ m.label }}</button>
   </div>
 
-  <div class="skel" *ngIf="loading"><i class="skel-l w60"></i><i class="skel-c"></i><i class="skel-c"></i><i class="skel-l w40"></i></div>
+  <!-- L2b (CL-100): the real map above stays; the skeleton is only the drawer -->
+  <div class="ls" *ngIf="loading" aria-busy="true" aria-label="Loading" style="padding:12px 20px 16px"><i class="sk" style="width:100%;height:172px;border-radius:20px"></i><i class="sk" style="width:60%;height:18px;border-radius:8px;margin-top:16px"></i><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:58%;height:14px;border-radius:8px"></i><i class="sk" style="width:74%;height:12px;border-radius:8px"></i></div><i class="sk" style="width:44px;height:30px;border-radius:8px"></i></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:58%;height:14px;border-radius:8px"></i><i class="sk" style="width:74%;height:12px;border-radius:8px"></i></div><i class="sk" style="width:44px;height:30px;border-radius:8px"></i></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:58%;height:14px;border-radius:8px"></i><i class="sk" style="width:74%;height:12px;border-radius:8px"></i></div><i class="sk" style="width:44px;height:30px;border-radius:8px"></i></div></div>
 
   <div class="cr-wrap below-map" *ngIf="gone">
     <div class="empty-plain">
@@ -20,7 +21,7 @@
   </div>
 
   <div class="cr-wrap below-map" *ngIf="ride && !loading">
-    <cp-ride-banner *ngIf="banner as b" [b]="b"></cp-ride-banner>
+    <cp-ride-banner *ngIf="banner as b" [b]="b" (act)="bannerAct()"></cp-ride-banner>
 
     <!-- pickup and drop -->
     <div class="c-card trip-card" *ngIf="points">
@@ -112,22 +113,17 @@
         </div>
       </div>
 
-      <div class="ask-card pk" *ngIf="askPickup">
+      <!-- W28: pickup and drop in one route card under the map; Move pin under it -->
+      <div class="ask-card pk ask-pk" *ngIf="askPickup">
         <div class="map"><div class="gm" #pkEl></div></div>
-        <div class="pk-row">
-          <i class="pick-ico" aria-hidden="true"></i>
-          <div class="grow">
-            <p class="ttl">Your pickup</p>
-            <h4 class="ell">{{ askPickup.name }}</h4>
-            <p class="sub"><ion-icon name="walk-outline" aria-hidden="true"></ion-icon>{{ distance(askPickup.walk_m) }} from you</p>
+        <div class="ask-rt">
+          <div class="rt">
+            <span class="rail"><i></i><b></b><i class="end"></i></span>
+            <span><span class="label">Your pickup</span><b class="ell">{{ askPickup.name }}</b><small class="ask-sub"><ion-icon name="walk-outline" aria-hidden="true"></ion-icon>{{ distance(askPickup.walk_m) }} from you</small></span>
+            <span><span class="label">Drop</span><b class="ell">{{ search?.to?.name }}</b><small class="ask-sub">Closest point on the route</small></span>
           </div>
         </div>
         <button class="move" [disabled]="sent" (click)="openPin()"><ion-icon name="pin-outline" aria-hidden="true"></ion-icon>Move pin</button>
-      </div>
-
-      <div class="ask-card drop-card">
-        <i class="drop-ico" aria-hidden="true"></i>
-        <div class="grow"><p class="ttl">Drop</p><h4 class="ell">{{ search?.to?.name }}</h4><p class="sub">Closest point on the route</p></div>
       </div>
 
       <div class="ask-card price-card">
@@ -142,7 +138,7 @@
           <button class="c-go tall line" [disabled]="sending" (click)="overlapWarning = null; closeSheet()">Don't ask</button>
           <button class="c-go tall" [disabled]="sending" (click)="send(true)">{{ sending ? 'Sending…' : 'Ask anyway' }}</button>
         </div>
-        <p class="okline" *ngIf="sent" role="status"><ion-icon name="checkmark-circle"></ion-icon><span>Request sent. We'll tell you when {{ first }} answers.<small class="dest">Opening My trips</small></span></p>
+        <p class="okline" *ngIf="sent" role="status"><ion-icon name="checkmark-circle"></ion-icon><span>Request sent. We'll tell you when {{ first }} answers.<small class="dest">Opening your chat</small></span></p>
       </div>
     </div>
   </div>
@@ -174,7 +170,7 @@
         <ng-template #cam><ion-icon name="camera-outline"></ion-icon></ng-template>
       </div>
       <h2 id="photo-h" style="margin-top: 14px; font-size: 20px">Add a profile photo</h2>
-      <p class="t14 muted" style="margin-top: 6px; line-height: 1.5">Drivers check your face against this photo at pickup, along with your code. You only do this once.</p>
+      <p class="t14 muted" style="margin-top: 6px; line-height: 1.5">Drivers can see it at pickup. It's optional, and we only ask once.</p>
       <p class="sheet-err" *ngIf="sheetError" role="alert">{{ sheetError }}</p>
       <label class="c-go tall file-btn" style="margin-top: 20px" [class.disabled]="uploading">
         <ion-icon name="camera-outline"></ion-icon>{{ uploading ? 'Adding your photo…' : 'Take a photo' }}
@@ -184,7 +180,7 @@
         Choose from gallery
         <input type="file" accept="image/*" [disabled]="uploading" (change)="onPhoto($event)">
       </label>
-      <button class="link" style="margin-top: 6px; color: var(--cr-muted)" [disabled]="uploading" (click)="cancelPhoto()">Cancel</button>
+      <button class="link" style="margin-top: 6px; color: var(--cr-muted)" [disabled]="uploading" (click)="skipPhoto()">Skip for now</button>
     </div>
   </div>
 </ng-container>

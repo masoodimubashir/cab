@@ -59,7 +59,7 @@ describe('waiting at a pickup', () => {
     afterEach(() => jasmine.clock().uninstall());
 
     it('reloads the riders every 15 s on the road, so an arrival shows up', () => {
-      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress', riders: [rider()] })) };
+      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress', riders: [rider()] })), inbox: () => of({ active: [], past: [], count: 0 }) };
       const p = page();
       p.load();
       p.startRideClock();
@@ -73,7 +73,7 @@ describe('waiting at a pickup', () => {
 
     it('keeps the open rider sheet on the fresh rider after a reload', () => {
       const fresh = rider({ arrived_at: '2026-11-26T08:47:20Z', no_show_state: 'waiting', no_show_opens_at: '2026-11-26T08:52:20Z' });
-      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress', riders: [fresh] })) };
+      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress', riders: [fresh] })), inbox: () => of({ active: [], past: [], count: 0 }) };
       const p = page();
       p.rider = rider() as any;
       p.load();
@@ -82,7 +82,7 @@ describe('waiting at a pickup', () => {
     });
 
     it('moves the countdown on every second', () => {
-      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress', riders: [] })) };
+      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress', riders: [] })), inbox: () => of({ active: [], past: [], count: 0 }) };
       const p = page();
       p.load();
       p.startRideClock();
@@ -94,7 +94,7 @@ describe('waiting at a pickup', () => {
     });
 
     it('does not run the clock when the ride is not on the road', () => {
-      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'published', riders: [] })) };
+      carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'published', riders: [] })), inbox: () => of({ active: [], past: [], count: 0 }) };
       const p = page();
       p.load();
       p.startRideClock();

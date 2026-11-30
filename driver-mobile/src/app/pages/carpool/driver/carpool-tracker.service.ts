@@ -186,7 +186,7 @@ export class CarpoolTrackerService {
     const alert = await this.alerts.create({
       header: 'Share your location during the ride',
       message: 'From Start ride until you complete the ride, Cabbies shares your location with the riders in this carpool, '
-        + 'even when the app is closed. Riders see where your car is and when you reach their pickup. It stops when the ride ends.',
+        + 'even when the app is closed. Riders see where your car is and when you reach their pickup.',
       buttons: [{ text: 'Not now', role: 'cancel' }, { text: 'Continue', role: 'confirm' }],
       backdropDismiss: false,
     });

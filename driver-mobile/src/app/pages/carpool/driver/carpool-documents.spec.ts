@@ -21,6 +21,7 @@ describe('S11 dated documents (driver app)', () => {
   it('warns before the last day, then says expired', () => {
     expect(documentBanner(summary({ warn: true }))?.title).toBe('Your Insurance (carpool) ends on 30 Jun');
     expect(documentBanner(summary({ warn: true }))?.text).toContain('Carpools after 30 Jun will be cancelled');
+    expect(documentBanner(summary({ warn: true }))?.action).toBe('Renew');
     expect(documentBanner(summary({ expired: true }))?.title).toBe('Your Insurance (carpool) has expired');
   });
 

@@ -31,6 +31,8 @@ export class CarpoolHomePage implements OnDestroy {
   name = '';
   initials = '';
   car = '';
+  /** W22: the number plate in the banner pill. */
+  plate = '';
   home: CarpoolDriverHome | null = null;
   plan: CarpoolPlanState | null = null;
   switching = false;
@@ -69,6 +71,7 @@ export class CarpoolHomePage implements OnDestroy {
         this.initials = full.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
         const v = me.driver?.carpool_vehicle;
         this.car = v ? `${v.colour} ${v.make} ${v.model}, ${v.plate}` : '';
+        this.plate = v?.plate ?? '';
         this.home = home;
         if (home.next) void this.tracker.follow(home.next); // L1.2: picks sharing up again after the app restarts
         this.plan = plan;
@@ -117,7 +120,7 @@ export class CarpoolHomePage implements OnDestroy {
   }
 
   /** S11: the dated-documents card (null when nothing to say). */
-  get docBanner(): { title: string; text: string } | null {
+  get docBanner(): { title: string; text: string; action?: string } | null {
     return documentBanner(this.home?.documents);
   }
 
@@ -207,5 +210,10 @@ export class CarpoolHomePage implements OnDestroy {
         this.switching = false;
       },
     });
+  }
+
+  /** W28: the request on the map (7b3), with the other requests waiting on that carpool. */
+  openRequest(listingId: number, requestId: number): void {
+    void this.nav.navigateForward(`/carpool/listing/${listingId}/request/${requestId}`);
   }
 }

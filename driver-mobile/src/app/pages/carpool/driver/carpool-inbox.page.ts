@@ -38,7 +38,7 @@ interface Box {
         </nav>
 
         <ng-container *ngIf="!past">
-          <div class="center" *ngIf="!loaded && !error"><ion-spinner name="crescent"></ion-spinner></div>
+          <div class="ls" *ngIf="!loaded && !error" aria-busy="true" aria-label="Loading" style="padding:0"><div class="ls-card"><div class="ls-split"><div class="ls-col"><i class="sk" style="width:78%;height:16px;border-radius:8px"></i><i class="sk" style="width:52%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div></div><div class="ls-card"><div class="ls-split"><div class="ls-col"><i class="sk" style="width:78%;height:16px;border-radius:8px"></i><i class="sk" style="width:52%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div></div></div>
           <div class="box" *ngFor="let b of boxes; trackBy: trackBox" [class.closed]="closed.has(b.listing.id)">
             <button class="box-h" [attr.aria-expanded]="!closed.has(b.listing.id)" (click)="toggleBox(b.listing.id)">
               <span class="grow">
@@ -55,8 +55,8 @@ interface Box {
                   <ion-icon class="chev" name="chevron-down-outline"></ion-icon>
                 </button>
                 <div class="rq-b">
-                  <div class="pdx"><div class="pd-row"><span class="pd-k"><span class="ring" aria-hidden="true"></span>Pickup</span><span class="pd-v">{{ r.pickup.name }}</span></div><div class="pd-row"><span class="pd-k"><ion-icon name="location" aria-hidden="true"></ion-icon>Drop</span><span class="pd-v">{{ r.drop.name }}</span></div></div>
-                  <p class="hm-warn" *ngIf="r.pickup_passed_min !== null"><ion-icon name="time-outline" aria-hidden="true"></ion-icon><span>By the plan the car {{ r.pickup_passed_min > 0 ? 'passed this pickup about ' + r.pickup_passed_min + ' min ago' : 'is reaching this pickup' }}. You can still accept.</span></p>
+                  <div style="margin: 0 0 14px"><div class="pdx"><button class="rq-rt" (click)="openRequest(b.listing.id, r.id)" aria-label="Pickup and drop. Open on the map"><span class="rt"><span class="rail"><i></i><b></b><i class="end"></i></span><span><span class="label">Pickup</span>{{ r.pickup.name }}</span><span><span class="label">Drop</span>{{ r.drop.name }}</span></span></button></div></div>
+                  <p class="wb-line note" *ngIf="r.pickup_passed_min !== null"><ion-icon name="time-outline" aria-hidden="true"></ion-icon><span>The car {{ r.pickup_passed_min > 0 ? 'passed this pickup about ' + r.pickup_passed_min + ' min ago' : 'is reaching this pickup' }}. You can still accept.</span></p>
                   <div class="row" style="gap: 10px" *ngIf="!done[r.id]">
                     <button class="d-btn line" [disabled]="busy === r.id" (click)="answer(r, 'decline')">Decline</button>
                     <button class="d-btn" [disabled]="busy === r.id" (click)="answer(r, 'accept')">Accept</button>
@@ -83,7 +83,7 @@ interface Box {
         </ng-container>
 
         <ng-container *ngIf="past">
-          <p class="keep-note"><ion-icon name="time-outline"></ion-icon>Chats are deleted soon after the trip ends.</p>
+          <p class="keep-note"><ion-icon name="time-outline"></ion-icon>Messages show for {{ visible }} {{ visible === 1 ? 'day' : 'days' }} after the trip.</p>
           <div class="box" *ngFor="let b of pastBoxes; trackBy: trackBox" [class.closed]="!openPast.has(b.listing.id)">
             <button class="box-h" [attr.aria-expanded]="openPast.has(b.listing.id)" (click)="togglePast(b.listing.id)">
               <span class="grow">
@@ -101,7 +101,7 @@ interface Box {
               </button>
               <button class="crow gone" *ngIf="b.chats_deleted" (click)="openTrip(b)">
                 <span class="av m"><ion-icon name="time-outline"></ion-icon></span>
-                <span class="grow"><span class="nm">This chat was deleted</span><span class="pv">Chats are deleted {{ retention }} {{ retention === 1 ? 'day' : 'days' }} after the trip ends. Tap to open the carpool.</span></span>
+                <span class="grow"><span class="nm">This chat was deleted</span><span class="pv">Messages are no longer available. Tap to open the carpool.</span></span>
                 <ion-icon name="chevron-forward-outline"></ion-icon>
               </button>
             </div>
@@ -110,7 +110,7 @@ interface Box {
           <div class="empty-plain" *ngIf="loaded && !pastBoxes.length">
             <div class="ec-i"><ion-icon name="chatbubbles-outline"></ion-icon></div>
             <h2>No past chats</h2>
-            <p>Chats of finished and cancelled carpools show here, read only. They are deleted soon after the trip ends.</p>
+            <p>Chats of finished and cancelled carpools show here, read only. Messages show for {{ visible }} {{ visible === 1 ? 'day' : 'days' }} after the trip.</p>
           </div>
         </ng-container>
       </div>
@@ -138,6 +138,8 @@ export class CarpoolInboxPage implements OnDestroy {
   error = false;
   /** Days a chat is kept after the trip ends, for the "This chat was deleted" row. */
   retention = 1;
+  /** Client item 3: days people see a finished chat's messages (admin setting). */
+  visible = 1;
   /** Containers the driver closed; all start open, since each holds waiting requests. */
   closed = new Set<number>();
   openRq = new Set<number>();
@@ -186,6 +188,7 @@ export class CarpoolInboxPage implements OnDestroy {
         this.pastMore = !!chats.past_more;
         this.gonePage = 1;
         this.retention = chats.retention_days ?? 1;
+        this.visible = chats.visible_days ?? this.retention;
         this.loaded = true;
         this.done = {};
         this.errors = {};
@@ -228,6 +231,7 @@ export class CarpoolInboxPage implements OnDestroy {
 
   preview(c: CarpoolChatRow): string {
     const m = c.last;
+    if (c.conversation.messages_hidden) return 'Messages are no longer available';
     if (!m) return 'No messages yet';
     if (m.type === 'system') return m.body;
     const who = m.mine ? 'You: ' : c.conversation.kind === 'group' && m.sender ? `${m.sender.first_name}: ` : '';
@@ -292,4 +296,9 @@ export class CarpoolInboxPage implements OnDestroy {
 
   trackBox = (_: number, b: { listing: { id: number } }) => b.listing.id;
   trackRequest = (_: number, r: CarpoolJoinRequest) => r.id;
+
+  /** W28: the request on the map (7b3), with the other requests waiting on that carpool. */
+  openRequest(listingId: number, requestId: number): void {
+    void this.nav.navigateForward(`/carpool/listing/${listingId}/request/${requestId}`);
+  }
 }

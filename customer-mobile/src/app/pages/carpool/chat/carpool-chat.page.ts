@@ -2,7 +2,7 @@ import { AfterViewChecked, AfterViewInit, Component, ElementRef, NgZone, OnDestr
 import { ActivatedRoute, Router } from '@angular/router';
 import { NavController } from '@ionic/angular';
 import { CarpoolApiService } from '../carpool-api.service';
-import { CarpoolChatConversation, CarpoolChatMessage, CarpoolReportReason } from '../carpool.models';
+import { CarpoolChatConversation, CarpoolChatJoin, CarpoolChatMessage, CarpoolReportReason } from '../carpool.models';
 
 /** Reasons as drawn on the mockup sheets (driver 8e, rider 7c). */
 const PERSON_REASONS: { key: CarpoolReportReason; label: string }[] = [
@@ -66,11 +66,13 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
       <div class="tw">
         <div class="thread" #threadEl [style.background-image]="wallpaper" [style.padding-top.px]="conv ? threadPad : null" (click)="menuFor = null" (wheel)="closePeek()" (touchmove)="closePeek()">
           <div class="msgs" #msgsEl>
-            <div class="center" *ngIf="!conv && !error"><ion-spinner name="crescent"></ion-spinner></div>
+            <div class="ls" *ngIf="!conv && !error" aria-busy="true" aria-label="Loading"><div class="ls-them"><i class="sk" style="width:28px;height:28px;border-radius:50%;flex:none"></i><i class="sk" style="width:62%;height:40px;border-radius:14px"></i></div><div class="ls-me"><i class="sk" style="width:54%;height:40px;border-radius:14px"></i></div><div class="ls-them"><i class="sk" style="width:28px;height:28px;border-radius:50%;flex:none"></i><i class="sk" style="width:44%;height:40px;border-radius:14px"></i></div><div class="ls-me"><i class="sk" style="width:38%;height:40px;border-radius:14px"></i></div></div>
             <div class="errline" *ngIf="error && !conv" role="alert">Couldn't load this chat. <button (click)="load()">Try again</button></div>
 
             <button type="button" class="more-btn" *ngIf="conv && hasMoreBefore" [disabled]="loadingOlder" (click)="loadOlder()">{{ loadingOlder ? 'Loading…' : 'Show earlier messages' }}</button>
-            <p class="sys" *ngIf="conv && conv.kind === 'direct' && !messages.length">Only you and {{ conv.other_first_name }} can see this chat</p>
+            <p class="sys" *ngIf="conv && conv.kind === 'direct' && !messages.length && !hidden">Only you and {{ conv.other_first_name }} can see this chat</p>
+            <!-- Client item 3: past the visible days the chat stays listed, without its messages -->
+            <div class="hidden-note" *ngIf="conv && hidden"><ion-icon name="time-outline"></ion-icon><b>Messages are no longer available</b><span>Messages show for {{ visible }} {{ visible === 1 ? 'day' : 'days' }} after the trip.</span></div>
             <ng-container *ngFor="let m of messages; let i = index; trackBy: track">
               <span class="day" *ngIf="newDay(i)">{{ dayLabel(m.created_at) }}</span>
               <p class="sys" *ngIf="i === 0 && conv && conv.kind === 'direct'">Only you and {{ conv.other_first_name }} can see this chat</p>
@@ -78,9 +80,9 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
               <p class="sys" *ngIf="m.type === 'system'">{{ m.body }}</p>
 
               <div class="me" *ngIf="m.type !== 'system' && m.mine">
-                <div class="b" [class.fail]="m.local === 'failed'" [class.removed]="m.removed"><ion-icon *ngIf="m.removed" name="close-circle-outline"></ion-icon>{{ m.body }}<time>{{ time(m.created_at) }}</time></div>
+                <div class="b" *ngIf="m.type !== 'join_request'" [class.fail]="m.local === 'failed'" [class.removed]="m.removed"><ion-icon *ngIf="m.removed" name="close-circle-outline"></ion-icon>{{ m.body }}<time>{{ time(m.created_at) }}</time></div>
                 <p class="mask-note" *ngIf="m.masked">Some words were hidden</p>
-                <div class="pk" *ngIf="m.type === 'pickup_request' && m.proposal" [class.accepted]="m.proposal.status === 'accepted'">
+                <div class="pk" *ngIf="m.type === 'pickup_request' && m.proposal" [class.accepted]="m.proposal.status === 'accepted'" (click)="openMap(m)">
                   <svg class="pk-map" viewBox="0 0 258 104" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
                     <rect width="258" height="104" fill="#eef1f4"/>
                     <path [attr.d]="mini(m).d" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
@@ -92,6 +94,22 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
                     <p class="state"><ion-icon [name]="proposalIcon(m)"></ion-icon>{{ proposalWord(m, true) }}</p>
                   </div>
                 </div>
+                <div class="pk jr" *ngIf="m.type === 'join_request' && m.join as j" [class.accepted]="joinDone(j)" (click)="openMap(m)" role="button" aria-label="See the request on the map">
+                  <svg class="pk-map" viewBox="0 0 258 104" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                    <rect width="258" height="104" fill="#eef1f4"/>
+                    <path [attr.d]="miniJoin(m).d" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path [attr.d]="miniJoin(m).d" fill="none" stroke="#087f50" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                    <circle [attr.cx]="miniJoin(m).px" [attr.cy]="miniJoin(m).py" r="9" fill="#fff" stroke="#087f50" stroke-width="3"/><circle [attr.cx]="miniJoin(m).px" [attr.cy]="miniJoin(m).py" r="3.6" fill="#087f50"/>
+                    <g [attr.transform]="'translate(' + (miniJoin(m).dx - 12) + ' ' + (miniJoin(m).dy - 21) + ')'"><path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z" fill="#fff" stroke="#0d1b2a" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.6" fill="#0d1b2a"/></g>
+                  </svg>
+                  <div class="in">
+                    <div class="acts" *ngIf="canAnswerJoin(j); else jstate">
+                      <button class="btn line" [disabled]="answering" (click)="$event.stopPropagation(); answerJoin(m, false)">Decline</button>
+                      <button class="btn" [disabled]="answering" (click)="$event.stopPropagation(); answerJoin(m, true)">Accept</button>
+                    </div>
+                    <ng-template #jstate><p class="state"><ion-icon [name]="joinIcon(j)"></ion-icon>{{ joinWord(j, true) }}</p></ng-template>
+                  </div>
+                </div>
                 <button class="fail-line" *ngIf="m.local === 'failed'" (click)="retry(m)"><ion-icon name="alert-circle-outline"></ion-icon>Not sent. Tap to try again</button>
               </div>
 
@@ -99,9 +117,9 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
                 <span class="av-s">{{ m.sender?.initials }}</span>
                 <div>
                   <p class="who-name" [class.driver]="m.sender?.is_driver" *ngIf="showName(i)">{{ m.sender?.first_name }}<em *ngIf="m.sender?.is_driver && !conv?.is_driver">Driver</em></p>
-                  <div class="b" [class.removed]="m.removed" (contextmenu)="hold($event, m)" (touchstart)="holdStart(m)" (touchend)="holdEnd()" (touchmove)="holdEnd()"><ion-icon *ngIf="m.removed" name="close-circle-outline"></ion-icon>{{ m.body }}<time>{{ time(m.created_at) }}</time></div>
+                  <div class="b" *ngIf="m.type !== 'join_request'" [class.removed]="m.removed" (contextmenu)="hold($event, m)" (touchstart)="holdStart(m)" (touchend)="holdEnd()" (touchmove)="holdEnd()"><ion-icon *ngIf="m.removed" name="close-circle-outline"></ion-icon>{{ m.body }}<time>{{ time(m.created_at) }}</time></div>
                   <p class="mask-note" *ngIf="m.masked">Some words were hidden</p>
-                  <div class="pk" *ngIf="m.type === 'pickup_request' && m.proposal" [class.accepted]="m.proposal.status === 'accepted'">
+                  <div class="pk" *ngIf="m.type === 'pickup_request' && m.proposal" [class.accepted]="m.proposal.status === 'accepted'" (click)="openMap(m)">
                     <svg class="pk-map" viewBox="0 0 258 104" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
                       <rect width="258" height="104" fill="#eef1f4"/>
                       <path [attr.d]="mini(m).d" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
@@ -112,9 +130,25 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
                       <span class="label">New pickup spot{{ conv?.kind === 'group' && m.proposal.proposed_by === 'driver' ? ' for ' + m.proposal.rider_first_name : '' }}</span><h4>{{ m.proposal.name }}</h4>
                       <p class="state"><ion-icon [name]="proposalIcon(m)"></ion-icon>{{ proposalWord(m, false) }}</p>
                       <div class="acts" *ngIf="canAnswer(m)">
-                        <button class="btn line" [disabled]="answering" (click)="askPickup(m)">Another spot</button>
-                        <button class="btn" [disabled]="answering" (click)="answer(m, true)">Accept</button>
+                        <button class="btn line" [disabled]="answering" (click)="$event.stopPropagation(); askPickup(m)">Another spot</button>
+                        <button class="btn" [disabled]="answering" (click)="$event.stopPropagation(); answer(m, true)">Accept</button>
                       </div>
+                    </div>
+                  </div>
+                  <div class="pk jr" *ngIf="m.type === 'join_request' && m.join as j" [class.accepted]="joinDone(j)" (click)="openMap(m)" role="button" aria-label="See the request on the map">
+                    <svg class="pk-map" viewBox="0 0 258 104" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                      <rect width="258" height="104" fill="#eef1f4"/>
+                      <path [attr.d]="miniJoin(m).d" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+                      <path [attr.d]="miniJoin(m).d" fill="none" stroke="#087f50" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                      <circle [attr.cx]="miniJoin(m).px" [attr.cy]="miniJoin(m).py" r="9" fill="#fff" stroke="#087f50" stroke-width="3"/><circle [attr.cx]="miniJoin(m).px" [attr.cy]="miniJoin(m).py" r="3.6" fill="#087f50"/>
+                      <g [attr.transform]="'translate(' + (miniJoin(m).dx - 12) + ' ' + (miniJoin(m).dy - 21) + ')'"><path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z" fill="#fff" stroke="#0d1b2a" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.6" fill="#0d1b2a"/></g>
+                    </svg>
+                    <div class="in">
+                      <div class="acts" *ngIf="canAnswerJoin(j); else jstate">
+                        <button class="btn line" [disabled]="answering" (click)="$event.stopPropagation(); answerJoin(m, false)">Decline</button>
+                        <button class="btn" [disabled]="answering" (click)="$event.stopPropagation(); answerJoin(m, true)">Accept</button>
+                      </div>
+                      <ng-template #jstate><p class="state"><ion-icon [name]="joinIcon(j)"></ion-icon>{{ joinWord(j, false) }}</p></ng-template>
                     </div>
                   </div>
                 </div>
@@ -137,9 +171,9 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
             <span class="status" *ngIf="tripStatus" [ngClass]="tripStatus.kind">{{ tripStatus.text }}</span>
           </div>
           <div class="rt" *ngIf="conv.kind === 'direct' && conv.trip">
-            <div class="stop a"><ion-icon name="radio-button-on"></ion-icon><span>{{ conv.trip.pickup.name }}</span></div>
+            <div class="stop a"><i class="ico-pk" aria-hidden="true"></i><span>{{ conv.trip.pickup.name }}</span></div>
             <div class="link"></div>
-            <div class="stop to"><ion-icon name="location"></ion-icon><span>{{ conv.trip.drop.name }}</span></div>
+            <div class="stop to"><i class="ico-dr" aria-hidden="true"></i><span>{{ conv.trip.drop.name }}</span></div>
           </div>
           <div class="trip-foot" [class.bare]="conv.kind === 'group'">
             <span class="meta">{{ tripMeta }}</span>
@@ -150,7 +184,7 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
         <button class="pill" *ngIf="conv" [class.on]="tripMode === 'compact'" [attr.aria-hidden]="tripMode !== 'compact'" [attr.tabindex]="tripMode === 'compact' ? 0 : -1" aria-label="Show trip details" (click)="openPeek()">
           <span class="l">
             <ng-container *ngIf="pillStops; else pillStatus">
-              <ion-icon class="ring" name="radio-button-on"></ion-icon><span>{{ pillStops.from }}</span><ion-icon name="arrow-forward-outline"></ion-icon><ion-icon class="pn" name="location"></ion-icon><span>{{ pillStops.to }}</span>
+              <i class="ico-pk" aria-hidden="true"></i><span>{{ pillStops.from }}</span><ion-icon name="arrow-forward-outline"></ion-icon><i class="ico-dr" aria-hidden="true"></i><span>{{ pillStops.to }}</span>
             </ng-container>
             <ng-template #pillStatus><span class="st" [ngClass]="tripStatus?.kind">{{ tripStatus?.text }}</span></ng-template>
           </span>
@@ -164,7 +198,7 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
         <input type="text" [placeholder]="conv.kind === 'group' ? 'Message the group' : 'Message ' + conv.other_first_name" [attr.aria-label]="'Message'" [(ngModel)]="draft" (keyup.enter)="send()" autocomplete="off" />
         <button class="send" aria-label="Send" [disabled]="draft.length > maxChars" [style.opacity]="draft.length > maxChars ? .45 : null" (click)="send()"><ion-icon name="send"></ion-icon></button>
       </div>
-      <div class="ro-bar" *ngIf="conv && !writable"><ion-icon name="lock-closed-outline"></ion-icon>Read only. Deleted {{ retention }} {{ retention === 1 ? 'day' : 'days' }} after the trip ended.</div>
+      <div class="ro-bar" *ngIf="conv && !writable"><ion-icon name="lock-closed-outline"></ion-icon>{{ hidden ? 'Read only.' : 'Read only. Messages show for ' + visible + ' ' + (visible === 1 ? 'day' : 'days') + ' after the trip.' }}</div>
     </div>
 
     <ng-container *ngIf="sheet">
@@ -182,6 +216,29 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
             <button class="go" [disabled]="!reason || reporting" (click)="sendReport()">{{ reporting ? 'Sending…' : 'Send report' }}</button>
           </ng-container>
           <p class="done" *ngIf="reported" role="status"><ion-icon name="checkmark-circle"></ion-icon>Report sent. Thank you.</p>
+        </div>
+      </div>
+      <!-- W25: a request or a pickup spot on the map (mockup 7b3 driver, 7g2 rider) -->
+      <div class="mapview" *ngIf="mapFor as v" role="dialog" aria-modal="true" aria-label="On the map">
+        <svg class="mv-map" viewBox="0 0 390 520" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+          <rect width="390" height="520" fill="#eef1f4"/>
+          <path [attr.d]="v.route" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+          <path [attr.d]="v.route" fill="none" stroke="#a8b3bf" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path *ngIf="v.seg" [attr.d]="v.seg" fill="none" stroke="#087f50" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle [attr.cx]="v.px" [attr.cy]="v.py" r="12" fill="#fff"/><circle [attr.cx]="v.px" [attr.cy]="v.py" r="10" fill="#fff" stroke="#087f50" stroke-width="3"/><circle [attr.cx]="v.px" [attr.cy]="v.py" r="3.6" fill="#087f50"/>
+          <g *ngIf="v.dx !== null && v.dy !== null" [attr.transform]="pinAt(v.dx, v.dy)"><path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z" fill="#fff" stroke="#0d1b2a" stroke-width="2.2" stroke-linejoin="round"/><circle cx="12" cy="10" r="2.6" fill="#0d1b2a"/></g>
+        </svg>
+        <button class="mv-back" aria-label="Back" (click)="mapFor = null"><ion-icon name="chevron-back-outline"></ion-icon></button>
+        <div class="mv-sheet">
+          <div class="mv-who"><span class="av-s big">{{ v.initials }}</span><div><h3>{{ v.title }}</h3><p>{{ v.sub }}</p></div></div>
+          <div class="mv-card">
+            <div class="mv-rt"><span class="o"></span><div><small>Pickup</small>{{ v.pickName }}</div></div>
+            <div class="mv-rt" *ngIf="v.dropName"><span class="s"></span><div><small>Drop</small>{{ v.dropName }}</div></div>
+          </div>
+          <div class="acts" *ngIf="v.msg && v.msg.join && canAnswerJoin(v.msg.join)">
+            <button class="btn line" [disabled]="answering" (click)="answerJoin(v.msg, false)">Decline</button>
+            <button class="btn" [disabled]="answering" (click)="answerJoin(v.msg, true)">Accept</button>
+          </div>
         </div>
       </div>
     </ng-container>
@@ -242,6 +299,23 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
     .pk .state ion-icon { font-size: 17px; }
     .pk.accepted .state { color: var(--green); }
     .pk .acts { display: flex; gap: 8px; margin-top: 10px; }
+    .pk[role=button], .pk.jr { cursor: pointer; }
+    .mapview { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: #eef1f4; }
+    .mapview .mv-map { flex: 1; width: 100%; min-height: 0; }
+    .mapview .mv-back { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 16px; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: #fff; font-size: 21px; display: grid; place-items: center; color: #0d1b2a; }
+    .mapview .mv-sheet { padding: 16px 20px calc(18px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; background: #fff; box-shadow: 0 -6px 24px #0d1b2a1f; }
+    .mapview .mv-who { display: flex; align-items: center; gap: 12px; }
+    .mapview .av-s.big { width: 52px; height: 52px; font-size: 16px; }
+    .mapview h3 { margin: 0; font-size: 18px; font-weight: 800; color: #0d1b2a; }
+    .mapview .mv-who p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+    .mapview .mv-card { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
+    .mapview .mv-rt { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 700; color: #0d1b2a; }
+    .mapview .mv-rt + .mv-rt { margin-top: 10px; }
+    .mapview .mv-rt small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .mapview .mv-rt .o { flex: none; width: 14px; height: 14px; box-sizing: border-box; border: 3px solid #087f50; border-radius: 50%; background: radial-gradient(circle, #087f50 30%, #fff 34%); }
+    .mapview .mv-rt .s { flex: none; width: 14px; height: 18px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z' fill='white' stroke='%230d1b2a' stroke-width='2.2'/%3E%3Ccircle cx='12' cy='10' r='2.6' fill='%230d1b2a'/%3E%3C/svg%3E") center/contain no-repeat; }
+    .mapview .acts { display: flex; gap: 10px; margin-top: 14px; }
+    .mapview .acts .btn { flex: 1; min-height: 48px; }
     .btn { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--green); background: var(--green); color: #fff; font-size: 14px; font-weight: 700; }
     .btn.line { background: #fff; color: var(--green); }
     .btn:disabled { opacity: .55; }
@@ -262,9 +336,10 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
     .status.cancel { background: #fdecee; color: var(--red); }
     .status.done { background: #eef1f4; color: var(--ink2); }
     .rt { margin-top: 16px; display: flex; flex-direction: column; }
+    /* W23 loading */ .ls { display: block; padding: 8px 4px; } .ls .sk { display: block; background: linear-gradient(90deg, #eceff3 25%, #f6f8fa 50%, #eceff3 75%); background-size: 200% 100%; animation: ls-sh 1.2s linear infinite; } .ls-them { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; } .ls-me { display: flex; justify-content: flex-end; margin-top: 10px; } @keyframes ls-sh { to { background-position: -200% 0; } } @media (prefers-reduced-motion: reduce) { .ls .sk { animation: none; } }
     .rt .stop { display: flex; align-items: center; gap: 12px; min-height: 24px; font-size: 15.5px; font-weight: 500; }
     .rt .stop span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .rt .stop ion-icon { font-size: 18px; width: 18px; flex: none; }
+    .rt .stop .ico-pk, .rt .stop .ico-dr { width: 18px; height: 18px; }
     .rt .stop.a ion-icon { color: var(--green); } .rt .stop.to ion-icon { color: #0d1b2a; }
     .rt .link { width: 18px; height: 14px; display: flex; justify-content: center; } .rt .link::before { content: ""; width: 2px; height: 100%; border-radius: 1px; background: #d5dce5; }
     .trip-foot { margin-top: 16px; padding-top: 12px; border-top: 1px solid #eef1f5; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -279,7 +354,7 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
     .pill.on { opacity: 1; transform: none; pointer-events: auto; }
     .pill .l { min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
     .pill .l span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .pill .l ion-icon { font-size: 15px; flex: none; color: var(--muted); } .pill .l .ring { color: var(--green); } .pill .l .pn { color: #0d1b2a; }
+    .pill .l ion-icon { font-size: 15px; flex: none; color: var(--muted); } .ico-pk, .ico-dr { flex: none; width: 15px; height: 15px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='white' stroke='%23087f50' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='4' fill='%23087f50'/%3E%3C/svg%3E") center / contain no-repeat; } .ico-dr { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z' fill='white' stroke='%230d1b2a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='12' cy='10' r='2.5' fill='%230d1b2a'/%3E%3C/svg%3E"); } .pill .l .pn { color: #0d1b2a; }
     .pill .r { height: 24px; display: flex; align-items: center; justify-content: flex-end; border-left: 1px solid var(--line); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .pill .r .dn { width: 16px; height: 16px; margin-left: 4px; color: var(--muted); }
     .pill .st { display: inline-flex; align-items: center; gap: 6px; }
@@ -295,6 +370,8 @@ type StatusKind = 'live' | 'ok' | 'sent' | 'cancel' | 'done';
     .compose.typing .send { width: 44px; opacity: 1; }
     .ro-bar { position: relative; z-index: 6; flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 60px; padding: 10px 16px calc(14px + var(--ion-safe-area-bottom, 0px)); border-top: 1px solid var(--line); background: #fff; font-size: 13px; color: var(--muted); }
     .ro-bar ion-icon { font-size: 17px; }
+    .hidden-note { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 40px auto 0; max-width: 260px; padding: 16px; border-radius: 16px; background: #ffffffe6; text-align: center; font-size: 13px; color: var(--muted, #63738b); }
+    .hidden-note ion-icon { font-size: 22px; } .hidden-note b { font-size: 14px; color: var(--ink, #101a2c); }
     .errline { align-self: center; margin: 8px 0; font-size: 13px; color: #c62f3c; text-align: center; }
     .errline button { border: 0; background: transparent; color: var(--green); font-weight: 700; font-size: 13px; }
     .errline.small { font-size: 12px; }
@@ -335,6 +412,9 @@ export class CarpoolChatPage implements OnInit, AfterViewInit, OnDestroy, AfterV
   /** Replaced by the server's limit when the chat loads; 1,000 is the spec value (P9). */
   maxChars = 1000;
   retention = 1;
+  /** Client item 3: days people see a finished chat's messages, and whether this chat is past them. */
+  visible = 1;
+  hidden = false;
   routeLine: [number, number][] = [];
   /** The message the "N unread messages" line sits above, and how many are unread (mockup 14). */
   dividerId: number | null = null;
@@ -438,6 +518,8 @@ export class CarpoolChatPage implements OnInit, AfterViewInit, OnDestroy, AfterV
         this.writable = t.writable;
         this.routeLine = t.route ?? [];
         this.retention = t.retention_days ?? 1;
+        this.visible = t.visible_days ?? this.retention;
+        this.hidden = !!t.messages_hidden;
         this.maxChars = t.message_max_chars ?? 1000;
         const unread = t.messages.filter((m) => m.id > t.last_read_message_id && !m.mine && m.type !== 'system');
         this.dividerId = unread[0]?.id ?? null;
@@ -513,7 +595,7 @@ export class CarpoolChatPage implements OnInit, AfterViewInit, OnDestroy, AfterV
     } else {
       base = 'Driver' + (c.car_label ? ` · ${c.car_label}` : '');
     }
-    return this.writable ? base : `${base} · Read only`;
+    return base;
   }
 
   /** Small capitals above the big time. */
@@ -763,6 +845,139 @@ export class CarpoolChatPage implements OnInit, AfterViewInit, OnDestroy, AfterV
       next: () => {
         this.answering = false;
         if (m.proposal) m.proposal = { ...m.proposal, status: accept ? 'accepted' : 'declined' };
+        this.poll();
+      },
+      error: (e) => {
+        this.answering = false;
+        this.sendError = (Object.values(e?.error?.errors ?? {})[0] as string[] | undefined)?.[0] ?? 'Something went wrong. Try again.';
+        this.poll();
+      },
+    });
+  }
+
+  // ── W25: the join request card and the map view ──
+
+  mapFor: {
+    msg: CarpoolChatMessage | null; title: string; sub: string; initials: string; pickName: string; dropName: string | null;
+    route: string; seg: string | null; px: number; py: number; dx: number | null; dy: number | null;
+  } | null = null;
+
+  joinDone(j: CarpoolChatJoin): boolean {
+    return ['accepted', 'started', 'completed'].includes(j.status);
+  }
+
+  canAnswerJoin(j: CarpoolChatJoin): boolean {
+    return j.can_answer && j.status === 'pending' && this.writable && !!this.conv?.is_driver;
+  }
+
+  joinIcon(j: CarpoolChatJoin): string {
+    return this.joinDone(j) ? 'checkmark-circle' : j.status === 'pending' ? 'time-outline' : 'close-circle-outline';
+  }
+
+  joinWord(j: CarpoolChatJoin, mine: boolean): string {
+    if (this.joinDone(j)) return 'Accepted';
+    if (j.status === 'pending') return mine ? `Waiting for ${this.conv?.driver_first_name ?? 'the driver'}` : 'New request';
+    return j.status === 'declined' ? 'Declined' : j.status === 'withdrawn' ? 'Withdrawn' : 'Closed';
+  }
+
+  /** Index of the route point nearest to a place. */
+  private along(lat: number, lng: number): number {
+    let best = 0;
+    let bestD = Infinity;
+    this.routeLine.forEach(([a, b], i) => {
+      const d = (a - lat) ** 2 + (b - lng) ** 2;
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    return best;
+  }
+
+  /** Mini map of a request card: the route between pickup and drop, with the ring and the pin. */
+  miniJoin(m: CarpoolChatMessage): { d: string; px: number; py: number; dx: number; dy: number } {
+    const key = `j${m.id}:${this.routeLine.length}`;
+    const hit = this.minis.get(key) as unknown as { d: string; px: number; py: number; dx: number; dy: number } | undefined;
+    if (hit) return hit;
+    const W = 258;
+    const H = 104;
+    const j = m.join;
+    if (!j || this.routeLine.length < 2) return { d: '', px: W / 3, py: H / 2, dx: (2 * W) / 3, dy: H / 2 };
+    const a = this.along(j.pickup.lat, j.pickup.lng);
+    const b = this.along(j.drop.lat, j.drop.lng);
+    const win = this.routeLine.slice(Math.max(0, Math.min(a, b) - 2), Math.max(a, b) + 3);
+    const out = this.fitLine(win, W, H, 22, [j.pickup.lat, j.pickup.lng], [j.drop.lat, j.drop.lng]);
+    const res = { d: out.d, px: out.p[0], py: out.p[1], dx: out.q[0], dy: out.q[1] };
+    this.minis.set(key, res as unknown as { d: string; x: number; y: number });
+    return res;
+  }
+
+  /** Scales a stretch of route into a W×H box; also places two points. */
+  private fitLine(line: Array<[number, number]>, W: number, H: number, pad: number, p: [number, number], q: [number, number]): { d: string; p: [number, number]; q: [number, number] } {
+    const pts = [...line, p, q];
+    const lat0 = pts.reduce((s2, x) => s2 + x[0], 0) / pts.length;
+    const cos = Math.cos((lat0 * Math.PI) / 180);
+    const xs = pts.map((x) => x[1] * cos);
+    const ys = pts.map((x) => x[0]);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const k = Math.min((W - 2 * pad) / Math.max(maxX - minX, 1e-6), (H - 2 * pad) / Math.max(maxY - minY, 1e-6));
+    const ox = (W - (maxX - minX) * k) / 2;
+    const oy = (H - (maxY - minY) * k) / 2;
+    const tx = (lat: number, lng: number): [number, number] => [ox + (lng * cos - minX) * k, H - (oy + (lat - minY) * k)];
+    const d = line.map(([la, ln], i) => { const [x, y] = tx(la, ln); return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; }).join('');
+    return { d, p: tx(p[0], p[1]), q: tx(q[0], q[1]) };
+  }
+
+  /** Opens the map view for a request card or a pickup card. */
+  openMap(m: CarpoolChatMessage): void {
+    if (this.routeLine.length < 2) return;
+    const W = 390;
+    const H = 520;
+    const full = this.routeLine;
+    if (m.join) {
+      const j = m.join;
+      const a = this.along(j.pickup.lat, j.pickup.lng);
+      const b = this.along(j.drop.lat, j.drop.lng);
+      const all = this.fitLine(full, W, H, 40, [j.pickup.lat, j.pickup.lng], [j.drop.lat, j.drop.lng]);
+      const seg = this.fitLine(full, W, H, 40, [j.pickup.lat, j.pickup.lng], [j.drop.lat, j.drop.lng]).d
+        .split(/(?=[ML])/).slice(Math.min(a, b), Math.max(a, b) + 1).join('').replace(/^L/, 'M');
+      const name = m.sender?.first_name ?? this.conv?.other_first_name ?? 'Rider';
+      this.mapFor = {
+        msg: m,
+        title: this.conv?.is_driver ? `${name}'s request · ${j.seats} ${j.seats === 1 ? 'seat' : 'seats'}` : `Your request · ${j.seats} ${j.seats === 1 ? 'seat' : 'seats'}`,
+        sub: this.joinWord(j, !this.conv?.is_driver),
+        initials: this.conv?.is_driver ? (m.sender?.initials ?? '') : (this.conv?.driver_first_name ?? '').slice(0, 2).toUpperCase(),
+        pickName: j.pickup.name, dropName: j.drop.name,
+        route: all.d, seg, px: all.p[0], py: all.p[1], dx: all.q[0], dy: all.q[1],
+      };
+    } else if (m.proposal) {
+      const pr = m.proposal;
+      const all = this.fitLine(full, W, H, 40, [pr.lat, pr.lng], [pr.lat, pr.lng]);
+      this.mapFor = {
+        msg: null,
+        title: 'New pickup spot',
+        sub: this.proposalWord(m, m.mine),
+        initials: m.sender?.initials ?? '',
+        pickName: pr.name, dropName: null,
+        route: all.d, seg: null, px: all.p[0], py: all.p[1], dx: null, dy: null,
+      };
+    }
+  }
+
+  /** Places the drop pin (1.4x) with its tip on the point. */
+  pinAt(x: number | null, y: number | null): string {
+    return `translate(${(x ?? 0) - 17} ${(y ?? 0) - 30}) scale(1.4)`;
+  }
+
+  answerJoin(m: CarpoolChatMessage, accept: boolean): void {
+    const j = m.join;
+    if (!j || this.answering) return;
+    this.answering = true;
+    this.carpool.answerJoin(j.request_id, accept).subscribe({
+      next: () => {
+        this.answering = false;
+        m.join = { ...j, status: accept ? 'accepted' : 'declined', can_answer: false };
+        if (this.mapFor?.msg === m) this.mapFor = null;
         this.poll();
       },
       error: (e) => {

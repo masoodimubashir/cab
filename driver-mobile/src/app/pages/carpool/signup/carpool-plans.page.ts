@@ -63,7 +63,7 @@ export class CarpoolPlansPage {
       case 'ending':
         return { chip: 'Ending soon', icon: 'time-outline', title: p?.title ?? 'Your plan', sub: `Ends ${this.fmt(p?.expires_at ?? null)}. Later carpools get cancelled.` };
       case 'waiting':
-        return { chip: "You're covered", icon: 'checkmark-circle', title: 'Next plan lined up', sub: 'No gap between plans.' };
+        return { chip: "You're covered", icon: 'checkmark-circle', title: 'Next plan lined up', sub: '' };
       default:
         return { chip: 'No plan', icon: 'card-outline', title: 'Pick a plan', sub: 'Pay once. No commission.' };
     }

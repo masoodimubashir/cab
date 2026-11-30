@@ -31,6 +31,7 @@ import {
   CarpoolRiderProfile,
   CarpoolSearchAnswer,
   CarpoolSearchQuery,
+  CarpoolSuggestions,
   CarpoolTrip,
   CarpoolUpiOrder,
 } from './carpool.models';
@@ -219,6 +220,11 @@ export class CarpoolApiService {
     return this.api.get<CarpoolSearchAnswer>(`/carpool/search?${query(q)}`);
   }
 
+  /** Client item 1: carpools to suggest on the rider's Home, from where the rider is now. */
+  suggestions(lat: number, lng: number, cityId?: number | null): Observable<CarpoolSuggestions> {
+    return this.api.get<CarpoolSuggestions>(`/carpool/suggestions?${query({ lat, lng, ...(cityId ? { city_id: cityId } : {}) })}`);
+  }
+
   /** The carpool page. Pass the search to get the suggested pickup and drop. */
   ride(id: number, q?: Partial<CarpoolSearchQuery>): Observable<CarpoolRide> {
     const qs = q ? query(q) : '';
@@ -302,6 +308,11 @@ export class CarpoolApiService {
   /** A rider asks to change their pickup; the point must be on the route. */
   proposePickup(id: number, p: CarpoolPickupInput): Observable<CarpoolChatMessage> {
     return this.api.post<{ data: CarpoolChatMessage }>(`/carpool/chats/${id}/pickup`, p).pipe(map((r) => r.data));
+  }
+
+  /** W25: answer a join request from its card in the chat (driver only). */
+  answerJoin(requestId: number, accept: boolean): Observable<unknown> {
+    return accept ? this.acceptRequest(requestId) : this.declineRequest(requestId);
   }
 
   answerPickup(proposalId: number, accept: boolean): Observable<unknown> {

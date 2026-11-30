@@ -21,7 +21,7 @@ describe('carpool page banner (driver)', () => {
 
   beforeEach(() => {
     tracker = { state: 'idle', offReason: null, follow: jasmine.createSpy('follow').and.resolveTo(), turnOn: jasmine.createSpy('turnOn').and.resolveTo() };
-    carpool = { listing: jasmine.createSpy('listing').and.returnValue(of(l())), delay: jasmine.createSpy('delay').and.returnValue(of(l())), completeRide: jasmine.createSpy('completeRide').and.returnValue(of(l({ status: 'completed' }))) };
+    carpool = { listing: jasmine.createSpy('listing').and.returnValue(of(l())), delay: jasmine.createSpy('delay').and.returnValue(of(l())), completeRide: jasmine.createSpy('completeRide').and.returnValue(of(l({ status: 'completed' }))), inbox: () => of({ active: [], past: [], count: 0 }) };
     nav = { navigateRoot: jasmine.createSpy('navigateRoot'), navigateForward: jasmine.createSpy('navigateForward'), back: jasmine.createSpy('back') };
   });
 
@@ -36,10 +36,11 @@ describe('carpool page banner (driver)', () => {
     expect(p.delay).toHaveBeenCalled();
   });
 
-  it('See in the strip opens the Inbox', () => {
+  it('See in the strip flips to the Requests tab (W30)', () => {
     const p = page(l({ pending_count: 2 }));
     p.bannerAct();
-    expect(nav.navigateRoot).toHaveBeenCalledWith('/carpool/inbox');
+    expect(p.tab).toBe('requests');
+    expect(nav.navigateRoot).not.toHaveBeenCalled();
   });
 
   it('Turn on in the strip asks for location again, and the banner knows location is off', async () => {

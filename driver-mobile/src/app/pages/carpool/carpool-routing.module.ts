@@ -9,6 +9,7 @@ import { CarpoolPublishPage } from './driver/carpool-publish.page';
 import { CarpoolListingPage } from './driver/carpool-listing.page';
 import { CarpoolCodePage } from './driver/carpool-code.page';
 import { CarpoolRiderPage } from './driver/carpool-rider.page';
+import { CarpoolRequestPage } from './driver/carpool-request.page';
 import { CarpoolChatPage } from './chat/carpool-chat.page';
 import { CarpoolPickupPage } from './driver/carpool-pickup.page';
 import { CarpoolDocumentsPage } from './driver/carpool-documents.page';
@@ -40,6 +41,7 @@ const routes: Routes = [
   { path: 'chat/:id/pickup', component: CarpoolPickupPage, canActivate: [CarpoolDriverGuard] },
   { path: 'listing/:id/pickup/:requestId', component: CarpoolCodePage, canActivate: [CarpoolDriverGuard] },
   { path: 'listing/:id/rider/:requestId', component: CarpoolRiderPage, canActivate: [CarpoolDriverGuard] },
+  { path: 'listing/:id/request/:requestId', component: CarpoolRequestPage, canActivate: [CarpoolDriverGuard] },
 ];
 
 @NgModule({

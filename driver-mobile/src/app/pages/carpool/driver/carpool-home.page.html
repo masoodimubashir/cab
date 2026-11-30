@@ -5,7 +5,7 @@
 
 
   <div class="cp-wrap hm home">
-    <div class="skel" *ngIf="loading && !home"><i class="skel-l w60"></i><i class="skel-c"></i><i class="skel-c"></i><i class="skel-l w40"></i></div>
+    <div class="ls" *ngIf="loading && !home" aria-busy="true" aria-label="Loading"><div class="ls-row" style="margin-bottom:16px"><i class="sk" style="width:52px;height:52px;border-radius:50%;flex:none"></i><div class="ls-col" style="gap:6px"><i class="sk" style="width:90px;height:12px;border-radius:8px"></i><i class="sk" style="width:110px;height:22px;border-radius:8px"></i></div><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i></div><i class="sk" style="width:100%;height:194px;border-radius:20px"></i><div class="ls-sec"><i class="sk" style="width:150px;height:20px;border-radius:8px"></i><i class="sk" style="width:112px;height:30px;border-radius:15px"></i></div><div class="ls-card" style="margin-top:0"><div class="ls-row"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:62%;height:14px;border-radius:8px"></i><i class="sk" style="width:40%;height:12px;border-radius:8px"></i></div></div><i class="sk" style="width:100%;height:74px;border-radius:12px;margin-top:12px"></i><div class="ls-row" style="margin-top:12px"><i class="sk" style="width:50%;height:44px;border-radius:12px"></i><i class="sk" style="width:50%;height:44px;border-radius:12px"></i></div></div><div class="ls-sec"><i class="sk" style="width:120px;height:20px;border-radius:8px"></i><i class="sk" style="width:56px;height:22px;border-radius:11px"></i></div><div class="ls-card"><div class="ls-split"><i class="sk" style="width:130px;height:18px;border-radius:8px"></i><i class="sk" style="width:70px;height:22px;border-radius:11px"></i></div><div class="ls-rail"><span class="ls-dot"></span><i class="sk" style="width:62%;height:14px;border-radius:8px"></i><span class="ls-pin"></span><i class="sk" style="width:48%;height:14px;border-radius:8px"></i></div><div class="ls-split" style="margin-top:14px"><i class="sk" style="width:120px;height:13px;border-radius:8px"></i><i class="sk" style="width:54px;height:18px;border-radius:8px"></i></div></div></div>
 
     <ng-container *ngIf="home && plan">
       <div class="hm-top">
@@ -13,23 +13,27 @@
         <div class="grow">
           <p class="t13 muted">{{ greeting }},</p>
           <h1>{{ name }}</h1>
-          <p class="hm-car" *ngIf="car"><ion-icon name="car-outline"></ion-icon><span class="ell">{{ car }}</span></p>
         </div>
         <button class="icon-btn ring" aria-label="Notifications" routerLink="/notifications"><ion-icon name="notifications-outline"></ion-icon></button>
       </div>
 
       <!-- Mockup "Carpool ban: driver": a plain card replaces the Publish banner and the requests; the tab bar stays. -->
       <ng-container *ngIf="home.banned; else normalHome">
-        <div class="ban-card">
-          <div class="ec-i"><ion-icon name="lock-closed-outline"></ion-icon></div>
+        <!-- W22: paused is a deep blue banner with no button; Contact support sits under it -->
+        <div class="hm-hero hb over">
+          <svg class="hb-ring" viewBox="0 0 66 66" aria-hidden="true"><circle cx="33" cy="33" r="28" fill="none" stroke="#ffffff33" stroke-width="6"/></svg>
+          <ion-icon class="hb-ring-ic" name="lock-closed-outline" aria-hidden="true"></ion-icon>
+          <span class="hb-car" *ngIf="plate"><ion-icon name="car-outline" aria-hidden="true"></ion-icon><span class="hb-plate" aria-label="Number plate">{{ plate }}</span></span>
           <h2>Carpool access paused</h2>
-          <p>Your account was paused after a report, so you can't publish or take requests. Your upcoming carpools were cancelled and riders were told.</p>
-          <button class="d-go" style="margin-top: 16px" (click)="support()">Contact support</button>
+          <p>After a report. Upcoming<br>carpools were cancelled.</p>
         </div>
+        <button class="d-btn line tall" style="width: 100%; margin-top: 16px" (click)="support()">Contact support</button>
         <p class="t13 muted" style="margin-top: 14px; text-align: center">Past carpools are still in the Carpools tab.</p>
       </ng-container>
       <ng-template #normalHome>
-      <div class="hm-hero">
+      <div class="hm-hero hb" [class.wait]="!plan.can_publish">
+        <svg class="hb-ring" *ngIf="!plan.can_publish" viewBox="0 0 66 66" aria-hidden="true"><circle cx="33" cy="33" r="28" fill="none" stroke="#ffffff33" stroke-width="6"/></svg>
+        <ion-icon class="hb-ring-ic" *ngIf="!plan.can_publish" name="card-outline" aria-hidden="true"></ion-icon>
         <svg class="hm-art" viewBox="0 0 190 150" aria-hidden="true">
           <path d="M0 150C40 108 100 96 190 104V150Z" fill="#ffffff22"/>
           <path d="M30 150C70 120 120 112 190 122V150Z" fill="#ffffff26"/>
@@ -48,31 +52,32 @@
           </ng-container>
         </svg>
         <ng-container *ngIf="plan.can_publish; else noPlan">
-          <span class="hm-chip"><ion-icon name="car-sport-outline"></ion-icon>Driver</span>
+          <span class="hb-car" *ngIf="plate"><ion-icon name="car-outline" aria-hidden="true"></ion-icon><span class="hb-plate" aria-label="Number plate">{{ plate }}</span></span>
           <h2>Going somewhere?</h2>
           <p>Share your journey.<br>Find fellow travellers.</p>
           <button class="hm-publish" (click)="publish()"><ion-icon name="add-outline"></ion-icon>Publish a carpool</button>
         </ng-container>
         <ng-template #noPlan>
-          <span class="hm-chip"><ion-icon name="card-outline"></ion-icon>No active plan</span>
+          <span class="hb-car" *ngIf="plate"><ion-icon name="car-outline" aria-hidden="true"></ion-icon><span class="hb-plate" aria-label="Number plate">{{ plate }}</span></span>
           <h2>Get a plan to start</h2>
-          <p>You need an active plan to publish carpools.</p>
+          <p>You need an active plan<br>to publish carpools.</p>
           <button class="hm-publish" (click)="plans()"><ion-icon name="card-outline"></ion-icon>See plans</button>
         </ng-template>
       </div>
 
-      <button class="warn-card" *ngIf="plan.ending_soon" (click)="plans()">
-        <ion-icon class="warn-i" name="alert-circle-outline"></ion-icon>
-        <span class="grow"><span class="d-title">{{ planEndLabel }}</span><br><span class="t13 muted">Carpools after {{ planCutoff }} will be cancelled. Renew in Plans.</span></span>
-        <ion-icon class="muted" name="chevron-forward-outline" style="font-size: 18px"></ion-icon>
-      </button>
+      <!-- W22: notices are white cards; colour only in the icon -->
+      <div class="wb note in-home" *ngIf="plan.ending_soon">
+        <span class="wb-i"><ion-icon name="time-outline"></ion-icon></span>
+        <span class="grow"><b>{{ planEndLabel }}</b><small>Carpools after {{ planCutoff }} will be cancelled.</small></span>
+        <button (click)="plans()">Renew</button>
+      </div>
 
       <!-- S11, mockup "Home, insurance ending": dated documents running out, expired, or a renewal being checked. -->
-      <button class="warn-card" *ngIf="docBanner as b" (click)="documents()">
-        <ion-icon class="warn-i" name="document-text-outline"></ion-icon>
-        <span class="grow"><span class="d-title">{{ b.title }}</span><br><span class="t13 muted">{{ b.text }}</span></span>
-        <ion-icon class="muted" name="chevron-forward-outline" style="font-size: 18px"></ion-icon>
-      </button>
+      <div class="wb in-home" [class.note]="!!b.action" *ngIf="docBanner as b">
+        <span class="wb-i"><ion-icon name="document-text-outline"></ion-icon></span>
+        <span class="grow"><b>{{ b.title }}</b><small>{{ b.text }}</small></span>
+        <button *ngIf="b.action" (click)="documents()">{{ b.action }}</button>
+      </div>
 
       <!-- Mockup 2: "Waiting for you" + count while requests wait. Mockup "Home, plan ending": "Requests" with none waiting. -->
       <ng-container *ngIf="plan.can_publish || home.next || home.waiting">
@@ -85,7 +90,7 @@
           </button>
         </div>
         <ng-container *ngIf="home.first_request as r; else noneWaiting">
-          <p class="req-paused" *ngIf="!home.requests_on">Riders can't ask to join your carpools.</p>
+          <div class="wb note req-paused" *ngIf="!home.requests_on"><span class="wb-i"><ion-icon name="lock-closed-outline"></ion-icon></span><span class="grow"><b>Requests are off</b><small>Riders can't ask to join your carpools.</small></span><button [disabled]="!home.has_live" (click)="toggleRequests()">Turn on</button></div>
           <div class="req">
             <div class="row" style="align-items: flex-start">
               <span class="av m">{{ r.rider.initials }}</span>
@@ -93,15 +98,14 @@
               <span class="status">New</span>
             </div>
             <div class="pdx">
-              <div class="pd-row"><span class="pd-k"><span class="ring" aria-hidden="true"></span>Pickup</span><span class="pd-v">{{ r.pickup.name }}</span></div>
-              <div class="pd-row"><span class="pd-k"><ion-icon name="location" aria-hidden="true"></ion-icon>Drop</span><span class="pd-v">{{ r.drop.name }}</span></div>
+              <button class="rq-rt" (click)="openRequest(r.listing.id, r.id)" aria-label="Pickup and drop. Open on the map"><span class="rt"><span class="rail"><i></i><b></b><i class="end"></i></span><span><span class="label">Pickup</span>{{ r.pickup.name }}</span><span><span class="label">Drop</span>{{ r.drop.name }}</span></span></button>
               <div class="pd-facts" *ngIf="requestFacts(r) as f">
                 <span><ion-icon name="time-outline" aria-hidden="true"></ion-icon><b>{{ f.when }}</b></span>
                 <span><ion-icon name="people-outline" aria-hidden="true"></ion-icon><b>{{ f.seats }}</b></span>
                 <span><ion-icon name="cash-outline" aria-hidden="true"></ion-icon><b>{{ f.price }}</b></span>
               </div>
             </div>
-            <p class="hm-warn" *ngIf="r.pickup_passed_min !== null"><ion-icon name="time-outline" aria-hidden="true"></ion-icon><span>By the plan the car {{ r.pickup_passed_min > 0 ? 'passed this pickup about ' + r.pickup_passed_min + ' min ago' : 'is reaching this pickup' }}. You can still accept.</span></p>
+            <p class="wb-line note" *ngIf="r.pickup_passed_min !== null"><ion-icon name="time-outline" aria-hidden="true"></ion-icon><span>The car {{ r.pickup_passed_min > 0 ? 'passed this pickup about ' + r.pickup_passed_min + ' min ago' : 'is reaching this pickup' }}. You can still accept.</span></p>
             <div class="acts" *ngIf="!answered">
               <button class="d-btn line" [disabled]="!!answering" (click)="answer('decline')">Decline</button>
               <button class="d-btn" [disabled]="!!answering" (click)="answer('accept')">Accept</button>
@@ -126,7 +130,7 @@
         <button class="hm-card" (click)="open(n)">
           <svg class="card-wave" viewBox="0 0 230 76" preserveAspectRatio="none" aria-hidden="true"><path d="M0 76C60 46 130 30 230 12V76Z" fill="#087f50" opacity=".045"/><path d="M70 76C120 54 170 46 230 38V76Z" fill="#087f50" opacity=".06"/></svg>
           <span class="split"><span class="hm-time">{{ nextTime(n) }}</span><span class="status" *ngIf="isFull(n)">Full</span></span>
-          <span class="hm-route"><span class="hm-rail"><i></i><b></b><ion-icon name="location"></ion-icon></span><span>{{ n.start.name }}</span><span>{{ n.end.name }}</span></span>
+          <span class="hm-route"><span class="hm-rail"><i></i><b></b><i class="end"></i></span><span>{{ n.start.name }}</span><span>{{ n.end.name }}</span></span>
           <span class="hm-foot"><span><ion-icon name="people-outline"></ion-icon>{{ n.seats_taken }} of {{ n.seats_total }} seats taken</span><span class="hm-price" [class.free]="n.is_free"><b>{{ price(n) }}</b><ng-container *ngIf="!n.is_free"> / seat</ng-container></span></span>
         </button>
       </ng-container>

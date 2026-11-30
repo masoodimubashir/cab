@@ -116,7 +116,7 @@ export class CarpoolResultsPage implements OnInit, OnDestroy {
   }
 
   get emptyTitle(): string { return `No carpools ${this.dayWord}`; }
-  get emptyText(): string { return `No one is driving past both places ${this.dayWord}. Try another day.`; }
+  get emptyText(): string { return `No one is driving past both places ${this.dayWord}.`; }
 
   pickupLine(r: CarpoolResult): string {
     if (r.status === 'in_progress') return 'Already on the road';

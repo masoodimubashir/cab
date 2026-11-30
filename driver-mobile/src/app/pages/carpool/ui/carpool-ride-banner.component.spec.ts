@@ -5,7 +5,7 @@ import { CarpoolRideBannerComponent, RideBanner } from './carpool-ride-banner.co
 describe('CarpoolRideBannerComponent', () => {
   const base: RideBanner = {
     tone: 'go', chip: 'Live', live: true, title: 'Today, 8:30 AM', route: 'Bemina Bypass to Kashmir University',
-    line: 'Next pickup: Aamir, about 8:47', small: 'Arrival about 9:04', ring: { kind: 'num', text: '1/3', unit: 'picked up', fill: 1 / 3 },
+    line: 'Next pickup: Aamir, about 8:47', ring: { kind: 'num', text: '1/3', unit: 'picked up', fill: 1 / 3 },
   };
   const render = (b: RideBanner) => {
     const f = TestBed.createComponent(CarpoolRideBannerComponent);
@@ -25,7 +25,6 @@ describe('CarpoolRideBannerComponent', () => {
     expect(el.querySelector('h2')!.textContent).toBe('Today, 8:30 AM');
     expect(el.querySelector('.rb-route')!.textContent).toBe('Bemina Bypass to Kashmir University');
     expect(el.querySelector('.rb-line')!.textContent).toContain('Next pickup: Aamir, about 8:47');
-    expect(el.querySelector('.rb-line small')!.textContent).toBe('Arrival about 9:04');
   });
 
   it('fills the ring to the share given and prints its number and word', () => {
@@ -47,7 +46,7 @@ describe('CarpoolRideBannerComponent', () => {
   });
 
   it('puts a warning or reason in the strip, with its button', () => {
-    const { f, el } = render({ ...base, small: undefined, note: 'Location is off', noteIcon: 'alert-circle-outline', action: 'Turn on' });
+    const { f, el } = render({ ...base, note: 'Location is off', action: 'Turn on' });
     let hit = 0;
     f.componentInstance.act.subscribe(() => hit++);
     expect(el.querySelector('.rb-note span')!.textContent).toBe('Location is off');
@@ -60,6 +59,23 @@ describe('CarpoolRideBannerComponent', () => {
     expect(el.querySelector('.rb-note button')).toBeNull();
     ({ el } = render(base));
     expect(el.querySelector('.rb-note')).toBeNull();
+  });
+
+  it('shows a value as an outlined tag when there is no button (W35)', () => {
+    const { el } = render({ ...base, note: 'No-show opens in', tag: '2:20' });
+    expect(el.querySelector('.rb-note .tag')!.textContent!.trim()).toBe('2:20');
+    expect(el.querySelector('.rb-note button')).toBeNull();
+  });
+
+  it("adds the driver's seats and price line at the bottom (W36)", () => {
+    let { el } = render({ ...base, foot: { seats: '3 of 4 seats', price: '₹60' } });
+    expect(el.querySelector('.rb')!.classList).toContain('ft');
+    expect(el.querySelector('.rb-foot')!.textContent).toContain('3 of 4 seats');
+    expect(el.querySelector('.rb-foot')!.textContent).toContain('₹60 / seat');
+    ({ el } = render({ ...base, foot: { seats: '0 of 4 seats', price: 'Free' } }));
+    expect(el.querySelector('.rb-foot')!.textContent).not.toContain('/ seat');
+    ({ el } = render(base));
+    expect(el.querySelector('.rb-foot')).toBeNull();
   });
 
   it('greys the button while its action runs', () => {

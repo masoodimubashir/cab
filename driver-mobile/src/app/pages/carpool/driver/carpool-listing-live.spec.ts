@@ -12,7 +12,7 @@ describe('carpool page while the ride is on the road', () => {
 
   beforeEach(() => {
     tracker = { state: 'idle', offReason: null, follow: jasmine.createSpy('follow').and.resolveTo(), turnOn: jasmine.createSpy('turnOn').and.resolveTo() };
-    carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress' })) };
+    carpool = { listing: jasmine.createSpy('listing').and.returnValue(of({ id: 7, status: 'in_progress' })), inbox: () => of({ active: [], past: [], count: 0 }) };
   });
 
   it('says "Sharing location" while positions go out, "In progress" otherwise', () => {

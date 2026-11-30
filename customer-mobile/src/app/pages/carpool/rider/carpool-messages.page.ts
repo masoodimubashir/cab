@@ -24,8 +24,8 @@ import { dayOf, clock } from './rider-format';
           <button [class.on]="!past" [attr.aria-pressed]="!past" (click)="past = false">Active</button>
           <button [class.on]="past" [attr.aria-pressed]="past" (click)="past = true">Past</button>
         </nav>
-        <p class="keep-note" *ngIf="past"><ion-icon name="time-outline"></ion-icon>Chats are deleted soon after the trip ends.</p>
-        <div class="center" *ngIf="!loaded && !error"><ion-spinner name="crescent"></ion-spinner></div>
+        <p class="keep-note" *ngIf="past"><ion-icon name="time-outline"></ion-icon>Messages show for {{ visible }} {{ visible === 1 ? 'day' : 'days' }} after the trip.</p>
+        <div class="ls" *ngIf="!loaded && !error" aria-busy="true" aria-label="Loading" style="padding:0"><div class="ls-card"><div class="ls-split"><div class="ls-col"><i class="sk" style="width:78%;height:16px;border-radius:8px"></i><i class="sk" style="width:52%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div></div><div class="ls-card"><div class="ls-split"><div class="ls-col"><i class="sk" style="width:78%;height:16px;border-radius:8px"></i><i class="sk" style="width:52%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:64%;height:14px;border-radius:8px"></i><i class="sk" style="width:38%;height:12px;border-radius:8px"></i></div></div></div></div>
 
         <div class="box" *ngFor="let b of shown; trackBy: trackBox" [class.closed]="isClosed(b)">
           <button class="box-h" [attr.aria-expanded]="!isClosed(b)" (click)="toggle(b)">
@@ -44,7 +44,7 @@ import { dayOf, clock } from './rider-format';
             </button>
             <div class="crow gone" *ngIf="b.chats_deleted">
               <span class="av m"><ion-icon name="time-outline"></ion-icon></span>
-              <span class="grow"><span class="nm">This chat was deleted</span><span class="pv">Chats are deleted {{ retention }} {{ retention === 1 ? 'day' : 'days' }} after the trip ends. The trip is still in My trips.</span></span>
+              <span class="grow"><span class="nm">This chat was deleted</span><span class="pv">Messages are no longer available. The trip is still in My trips.</span></span>
             </div>
           </div>
           <div class="box-f"><button class="link" (click)="seeTrip(b)">See trip<ion-icon name="chevron-forward-outline"></ion-icon></button></div>
@@ -105,6 +105,8 @@ export class CarpoolMessagesPage {
   error = false;
   /** Days a chat is kept after the trip ends, for the "This chat was deleted" row. */
   retention = 1;
+  /** Client item 3: days people see a finished chat's messages (admin setting). */
+  visible = 1;
   private closed = new Set<number>();
   private openPast = new Set<number>();
   private seen = false;
@@ -143,6 +145,7 @@ export class CarpoolMessagesPage {
         this.pastMore = !!c.past_more;
         this.gonePage = 1;
         this.retention = c.retention_days ?? 1;
+        this.visible = c.visible_days ?? this.retention;
         this.loaded = true;
         // Containers with unread messages start open; the rest closed (mockup 6).
         if (!this.seen) c.active.filter((b) => !b.unread).forEach((b) => this.closed.add(b.listing.id));
@@ -180,6 +183,7 @@ export class CarpoolMessagesPage {
 
   preview(c: CarpoolChatRow): string {
     const m = c.last;
+    if (c.conversation.messages_hidden) return 'Messages are no longer available';
     if (!m) return 'No messages yet';
     if (m.type === 'system') return m.body;
     const who = m.mine ? 'You: ' : c.conversation.kind === 'group' && m.sender ? `${m.sender.first_name}: ` : '';

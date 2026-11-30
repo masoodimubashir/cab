@@ -35,7 +35,7 @@
         </ng-template>
         <span class="hm-chip"><ion-icon [name]="hero.icon"></ion-icon>{{ hero.chip }}</span>
         <h2>{{ hero.title }}</h2>
-        <p>{{ hero.sub }}</p>
+        <p *ngIf="hero.sub">{{ hero.sub }}</p>
       </div>
 
       <!-- Next plan waiting: nothing to buy, so no plan list (1i) -->

@@ -158,9 +158,10 @@ describe('CarpoolChatPage', () => {
     expect(page.headSub).toBe('Imran, Sana, You');
   });
 
-  it('adds Read only to the quiet line and drops the Report circle once the chat is read only', () => {
+  it('says Read only in the bottom bar (W34: not in the quiet line) and drops the Report circle once the chat is read only', () => {
     open({ conversation: conv({ is_driver: false, trip: trip() }), writable: false });
-    expect(page.headSub).toContain('Read only');
+    expect(page.headSub).not.toContain('Read only');
+    expect(fixture.nativeElement.querySelector('.ro-bar')?.textContent).toContain('Read only');
     expect(fixture.nativeElement.querySelector('.icon-btn.report')).toBeNull();
     open({ conversation: conv({ is_driver: false, trip: trip() }), writable: true });
     expect(fixture.nativeElement.querySelector('.icon-btn.report')).not.toBeNull();

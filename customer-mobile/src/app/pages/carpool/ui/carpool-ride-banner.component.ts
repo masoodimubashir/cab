@@ -30,6 +30,10 @@ export interface RideBanner {
   note?: string;
   noteIcon?: string;
   action?: string;
+  /** W35: a value shown in the strip when there is nothing to tap (a code, a countdown, a distance). */
+  tag?: string;
+  /** W33/W36: the driver's quiet bottom line: seats on the left, price on the right. */
+  foot?: { seats: string; price: string };
   ring: RideRing;
 }
 
@@ -45,7 +49,7 @@ const C = 2 * Math.PI * 28;
   standalone: true,
   imports: [CommonModule, IonicModule],
   template: `
-    <section class="rb" [ngClass]="b.tone" aria-live="polite">
+    <section class="rb" [ngClass]="b.tone" [class.ft]="!!b.foot" aria-live="polite">
       <svg class="rb-ring" viewBox="0 0 66 66" aria-hidden="true" [ngSwitch]="b.ring.kind">
         <ng-container *ngSwitchCase="'num'">
           <circle cx="33" cy="33" r="28" class="track"/>
@@ -62,16 +66,18 @@ const C = 2 * Math.PI * 28;
         <h2>{{ b.title }}</h2>
         <p class="rb-route">{{ b.route }}</p>
       </div>
-      <p class="rb-line" *ngIf="b.line">{{ b.line }}<small *ngIf="b.small && !b.note">{{ b.small }}</small></p>
-      <p class="rb-note" *ngIf="b.note">
-        <ion-icon [name]="b.noteIcon || 'information-circle-outline'" aria-hidden="true"></ion-icon><span>{{ b.note }}</span>
+      <p class="rb-line" *ngIf="b.line">{{ b.line }}</p>
+      <p class="rb-note" *ngIf="b.note || b.small">
+        <span>{{ b.note || b.small }}</span>
         <button type="button" *ngIf="b.action" [disabled]="busy" (click)="act.emit()">{{ b.action }}</button>
+        <em class="tag" *ngIf="!b.action && b.tag">{{ b.tag }}</em>
       </p>
+      <div class="rb-foot" *ngIf="b.foot"><span>{{ b.foot.seats }}</span><span class="pr"><b>{{ b.foot.price }}</b>{{ b.foot.price === 'Free' ? '' : ' / seat' }}</span></div>
     </section>
   `,
   styles: [`
     :host { display: block; }
-    .rb { position: relative; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; height: 160px; padding: 14px 16px; border-radius: 20px; color: #fff;
+    .rb { position: relative; overflow: hidden; display: flex; flex-direction: column; box-sizing: border-box; height: 172px; padding: 14px 16px; border-radius: 20px; color: #fff;
       background: radial-gradient(circle at 18% 10%, #1a9a63 0, #087f50 55%, #06704a 100%); }
     .rb::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 70px; pointer-events: none;
       background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 70' preserveAspectRatio='none'%3E%3Cpath d='M0 40C60 18 130 20 190 40S300 62 360 30V70H0Z' fill='%23ffffff' fill-opacity='.06'/%3E%3Cpath d='M0 58C80 40 150 44 220 58S320 70 360 56V70H0Z' fill='%23ffffff' fill-opacity='.07'/%3E%3C/svg%3E") bottom/100% 100% no-repeat; }
@@ -84,14 +90,16 @@ const C = 2 * Math.PI * 28;
     .dot { width: 7px; height: 7px; border-radius: 50%; background: #12b35b; box-shadow: 0 0 0 3px #12b35b33; }
     .rb-top { position: relative; display: flex; flex-direction: column; min-width: 0; padding-right: 80px; }
     h2 { margin: 8px 0 0; font-size: 20px; font-weight: 800; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rb-route { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: #ffffffcc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rb-line { position: relative; margin: auto 0 0; font-size: 14px; font-weight: 700; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .rb-line small { display: block; font-size: 12px; font-weight: 400; line-height: 16px; color: #ffffffc7; overflow: hidden; text-overflow: ellipsis; }
-    .rb-note { position: relative; display: flex; align-items: center; gap: 8px; min-height: 34px; margin: 6px 0 0; padding: 3px 4px 3px 10px; border-radius: 12px; background: #ffffff1f; font-size: 12.5px; font-weight: 600; }
+    .rb.ft { height: 214px; }
+    .rb-route { margin: 2px 0 0; font-size: 13px; font-weight: 500; line-height: 18px; color: #ffffffbf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rb-line { position: relative; margin: auto 0 0; font-size: 15px; font-weight: 700; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rb-note { position: relative; display: flex; align-items: center; gap: 8px; min-height: 34px; margin: 8px 0 0; padding: 4px 4px 4px 12px; box-sizing: border-box; border-radius: 12px; background: #ffffff1f; font-size: 13px; font-weight: 600; line-height: 18px; }
     .rb-top + .rb-note { margin-top: auto; }
-    .rb-note ion-icon { flex: none; font-size: 16px; }
     .rb-note span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .rb-note button { flex: none; min-height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: #fff; color: #0d1b2a; font: inherit; font-size: 12px; font-weight: 700; }
+    .rb-note button { flex: none; height: 26px; padding: 0 12px; border: 0; border-radius: 13px; background: #fff; color: #0d1b2a; font: inherit; font-size: 12.5px; font-weight: 700; }
+    .rb-note .tag { flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; box-sizing: border-box; border: 1px solid #ffffff59; border-radius: 13px; font-style: normal; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+    .rb-foot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #ffffff26; font-size: 13px; font-weight: 600; color: #ffffffbf; white-space: nowrap; }
+    .rb-foot b { font-weight: 700; color: #fff; }
     .rb-note button[disabled] { opacity: .6; }
     .rb-ring { position: absolute; right: 14px; top: 14px; width: 66px; height: 66px; }
     .rb-ring circle { fill: none; }

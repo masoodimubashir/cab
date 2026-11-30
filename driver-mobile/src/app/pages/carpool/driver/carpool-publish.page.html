@@ -144,7 +144,7 @@
           <button class="sumrow" (click)="go(3)" [disabled]="published"><span>Price</span><b>{{ free ? 'Free' : '₹' + price + ' per seat' }}</b></button>
         </div>
         <div class="d-card row" style="margin-top: 12px">
-          <div class="grow"><p class="d-title">Take join requests</p><p class="t12 muted">Turn off any time to stop new requests</p></div>
+          <div class="grow"><p class="d-title">Take join requests</p></div>
           <button class="tog" [class.off]="!accepting" role="switch" [attr.aria-checked]="accepting" aria-label="Take join requests" (click)="accepting = !accepting"></button>
         </div>
         <div class="errbar" role="alert" *ngIf="publishError">

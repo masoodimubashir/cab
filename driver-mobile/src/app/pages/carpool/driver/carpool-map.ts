@@ -79,7 +79,7 @@ export function createMap(el: HTMLElement): any {
  * Draws routes: the chosen one green on top, the others grey. Returns a
  * function that removes everything drawn.
  */
-export function drawRoutes(map: any, lines: { lat: number; lng: number }[][], chosen: number, onPick?: (i: number) => void): () => void {
+export function drawRoutes(map: any, lines: { lat: number; lng: number }[][], chosen: number, onPick?: (i: number) => void, pad: any = 28): () => void {
   const drawn: any[] = [];
   const bounds = new google.maps.LatLngBounds();
   lines.forEach((path, i) => {
@@ -95,9 +95,42 @@ export function drawRoutes(map: any, lines: { lat: number; lng: number }[][], ch
     drawn.push(pin(map, path[0], 'start'), pin(map, path[path.length - 1], 'end'));
   }
   lines.forEach((line) => line.forEach((p) => bounds.extend(p)));
-  if (!bounds.isEmpty()) map.fitBounds(bounds, 28);
+  if (!bounds.isEmpty()) map.fitBounds(bounds, pad);
 
   return () => drawn.forEach((d) => (d.setMap ? d.setMap(null) : (d.map = null)));
+}
+
+/**
+ * W27: one rider's stretch. The whole route grey, the rider's part (pickup to drop, snapped to the
+ * route) green, the ring at the pickup and the pin at the drop; the map fits the stretch.
+ */
+export function drawStretch(map: any, path: { lat: number; lng: number }[], pickup: { lat: number; lng: number }, drop: { lat: number; lng: number }, pad: any = 48): () => void {
+  const drawn: any[] = [];
+  const part = stretchOf(path, pickup, drop);
+  drawn.push(new google.maps.Polyline({ map, path, strokeColor: GREY, strokeWeight: 5, zIndex: 1, clickable: false }));
+  drawn.push(new google.maps.Polyline({ map, path: part, strokeColor: '#ffffff', strokeWeight: 10, zIndex: 2, clickable: false }));
+  drawn.push(new google.maps.Polyline({ map, path: part, strokeColor: GREEN, strokeWeight: 6, zIndex: 3, clickable: false }));
+  drawn.push(pin(map, part[0], 'start'), pin(map, part[part.length - 1], 'end'));
+  const bounds = new google.maps.LatLngBounds();
+  part.forEach((p) => bounds.extend(p));
+  map.fitBounds(bounds, pad);
+  return () => drawn.forEach((d) => (d.setMap ? d.setMap(null) : (d.map = null)));
+}
+
+/** The part of the route between two points, each snapped to the route. */
+export function stretchOf(path: { lat: number; lng: number }[], a: { lat: number; lng: number }, b: { lat: number; lng: number }): { lat: number; lng: number }[] {
+  if (path.length < 2) return [a, b];
+  const pa = snapToPath(path, a);
+  const pb = snapToPath(path, b);
+  const [from, to] = pa.along_m <= pb.along_m ? [pa, pb] : [pb, pa];
+  const out: { lat: number; lng: number }[] = [{ lat: from.lat, lng: from.lng }];
+  let along = 0;
+  for (let i = 0; i < path.length - 1; i++) {
+    along += flatMetres(path[i], path[i + 1]);
+    if (along > from.along_m && along < to.along_m) out.push(path[i + 1]);
+  }
+  out.push({ lat: to.lat, lng: to.lng });
+  return out;
 }
 
 /** A saved line ([[lat, lng], ...]) as map points. */
@@ -110,7 +143,7 @@ function pin(map: any, position: { lat: number; lng: number }, kind: 'start' | '
   // Pickup: ring-and-dot. Drop: pin (its tip sits on the point). Same pair as the screens (2026-11-19).
   el.innerHTML = kind === 'start'
     ? `<svg width="26" height="26" viewBox="0 0 16 16" aria-hidden="true" style="display:block;filter:drop-shadow(0 1px 3px #0005)"><circle cx="8" cy="8" r="6" fill="#fff" stroke="${GREEN}" stroke-width="2"/><circle cx="8" cy="8" r="2.6" fill="${GREEN}"/></svg>`
-    : '<svg width="28" height="34" viewBox="0 0 16 20" aria-hidden="true" style="display:block;filter:drop-shadow(0 1px 3px #0005)"><path d="M8 1C4.4 1 1.5 3.8 1.5 7.3c0 4.3 4.9 10.1 5.9 11.3a.8.8 0 001.2 0c1-1.2 5.9-7 5.9-11.3C14.5 3.8 11.6 1 8 1z" fill="#0d1b2a" stroke="#fff" stroke-width="1"/><circle cx="8" cy="7.3" r="2.6" fill="#fff"/></svg>';
+    : '<svg width="28" height="34" viewBox="0 0 16 20" aria-hidden="true" style="display:block;filter:drop-shadow(0 1px 3px #0005)"><path d="M8 1C4.4 1 1.5 3.8 1.5 7.3c0 4.3 4.9 10.1 5.9 11.3a.8.8 0 001.2 0c1-1.2 5.9-7 5.9-11.3C14.5 3.8 11.6 1 8 1z" fill="#fff" stroke="#0d1b2a" stroke-width="1.6"/><circle cx="8" cy="7.3" r="2.4" fill="#0d1b2a"/></svg>'; // W26: outline pin
   if (kind === 'start') el.style.transform = 'translateY(50%)'; // centre the ring on the point
   return new google.maps.marker.AdvancedMarkerElement({ map, position, content: el, zIndex: 4 });
 }

@@ -26,6 +26,8 @@ export interface CarpoolConfig {
   delay_minutes?: number;
   message_max_chars?: number;
   chat_retention_days?: number;
+  /** Client item 3: days people see a finished chat's messages (admin setting). */
+  chat_visible_days?: number;
   timezone?: string;
   /** Tile name and picture set in Operator Settings; null means use "Carpool" and the icon. */
   tile_name?: string | null;
@@ -325,6 +327,29 @@ export interface CarpoolResult {
   my_request: { id: number; status: CarpoolRequestStatus } | null;
 }
 
+/** Client item 1: one suggested carpool on the rider's Home (GET /api/carpool/suggestions). */
+export interface CarpoolSuggestion {
+  id: number;
+  departs_at: string;
+  day: number;
+  start: { name: string };
+  end: { name: string };
+  price_per_seat: number;
+  is_free: boolean;
+  seats_free: number;
+  driver: CarpoolDriverCard;
+  /** How far the route passes from the rider; null for a "soonest in your city" suggestion. */
+  distance_m: number | null;
+}
+
+export interface CarpoolSuggestions {
+  /** near: the route passes near the rider; city: nothing near, the soonest in the rider's city; null: none. */
+  kind: 'near' | 'city' | null;
+  results: CarpoolSuggestion[];
+  radius_m: number;
+  hours: number;
+}
+
 export interface CarpoolSearchAnswer {
   results: CarpoolResult[];
   /** Only when the chosen day has nothing (customer mockup 3b). */
@@ -489,14 +514,29 @@ export interface CarpoolChatConversation {
   member_names?: string[] | null;
   listing: CarpoolListingSummary;
   members: number;
+  /** Client item 3: past the visible days the chat stays listed but its messages are no longer shown. */
+  messages_hidden?: boolean;
+}
+
+export interface CarpoolChatJoin {
+  request_id: number;
+  status: string;
+  seats: number;
+  total: number;
+  pickup: { lat: number; lng: number; name: string };
+  drop: { lat: number; lng: number; name: string };
+  /** The driver can still Decline or Accept it here. */
+  can_answer: boolean;
 }
 
 export interface CarpoolChatMessage {
   id: number;
   conversation_id: number;
-  type: 'text' | 'pickup_request' | 'system';
+  type: 'text' | 'pickup_request' | 'system' | 'join_request';
   body: string;
   removed: boolean;
+  /** W25: the join request shown as the first message of the private chat. */
+  join?: CarpoolChatJoin | null;
   /** Banned words were replaced with dots (mockup "Chat: moderation"). */
   masked: boolean;
   sender: { id: number; first_name: string; initials: string; is_driver: boolean } | null;
@@ -545,6 +585,8 @@ export interface CarpoolChatInbox {
   unread: number;
   /** Days a chat is kept after the trip ends (admin setting). */
   retention_days: number;
+  /** Days people can read a finished chat (admin setting, client item 3). */
+  visible_days?: number;
 }
 
 export interface CarpoolChatThread {
@@ -558,6 +600,9 @@ export interface CarpoolChatThread {
   /** The saved route, thinned, for the mini map on pickup cards. */
   route: [number, number][];
   retention_days: number;
+  visible_days?: number;
+  /** Client item 3: the chat is past the visible days, so no messages are sent. */
+  messages_hidden?: boolean;
   /** The server's message length limit (config), so the app never repeats the number. */
   message_max_chars: number;
   /** Where each pickup card stands now (proposal id to status), so cards already on screen update. */

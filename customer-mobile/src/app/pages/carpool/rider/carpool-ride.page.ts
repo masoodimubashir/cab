@@ -60,6 +60,8 @@ export class CarpoolRidePage implements OnDestroy {
   sent = false;
   uploading = false;
   photoPreview: string | null = null;
+  /** Client item 3: days the chat's messages stay readable after the trip (admin setting). */
+  chatDays = 1;
   working = false;
   done = false;
 
@@ -106,7 +108,10 @@ export class CarpoolRidePage implements OnDestroy {
   ionViewWillEnter(): void {
     this.id = Number(this.route.snapshot.paramMap.get('id'));
     this.search = fromParams(this.route.snapshot.queryParams);
-    this.carpool.config().subscribe((c) => setSeatsMax(c.seats_max));
+    this.carpool.config().subscribe((c) => {
+      setSeatsMax(c.seats_max);
+      this.chatDays = c.chat_visible_days ?? c.chat_retention_days ?? 1;
+    });
     this.load();
     // While you wait for or ride in the car, the page checks for news every 15 seconds.
     this.stopPoll();
@@ -220,7 +225,7 @@ export class CarpoolRidePage implements OnDestroy {
   /** W21 (mockup "Ride banner, Rider"): the banner at the top of the page. */
   get banner(): RideBanner | null {
     if (!this.ride) return null;
-    return riderBanner({ ride: this.ride, view: this.view, now: Date.now(), live: this.live, searchSeats: this.search?.seats ?? 1, from: this.search?.from.name ?? null, to: this.search?.to.name ?? null });
+    return riderBanner({ ride: this.ride, view: this.view, now: Date.now(), live: this.live, searchSeats: this.search?.seats ?? 1, from: this.search?.from.name ?? null, to: this.search?.to.name ?? null, chatDays: this.chatDays });
   }
 
   /** W21: what ⋯ on the map offers; nothing while there is nothing to undo. */
@@ -526,12 +531,18 @@ export class CarpoolRidePage implements OnDestroy {
       pickup: { lat: this.askPickup.lat, lng: this.askPickup.lng, name: this.askPickup.name, address: this.askPickup.address },
       drop: { lat: s.drop.lat, lng: s.drop.lng, name: this.search?.to.name ?? this.ride.end.name, address: this.search?.to.address ?? null },
     }).subscribe({
-      next: () => {
+      next: (mine) => {
         this.sending = false;
         this.sent = true;
+        // W24: the private chat with the driver opens at the request; go straight to it (My trips if it is missing).
+        const chatId = mine?.chat_id;
         this.timers.push(setTimeout(() => {
           this.sheet = null;
-          this.nav.navigateRoot('/customer-tabs/trips');
+          if (chatId) {
+            void this.nav.navigateRoot('/customer-tabs/trips').then(() => this.nav.navigateForward(`/carpool/chat/${chatId}`));
+          } else {
+            void this.nav.navigateRoot('/customer-tabs/trips');
+          }
         }, 1400));
       },
       error: (e) => {
@@ -577,6 +588,14 @@ export class CarpoolRidePage implements OnDestroy {
         this.sheetError = e?.error?.errors?.photo?.[0] ?? "Couldn't upload the photo. Try again.";
       },
     });
+  }
+
+  /** Client item 2: the photo is optional; the server asked once, so sending again goes through without it. */
+  skipPhoto(): void {
+    this.sheet = 'ask';
+    this.sheetError = null;
+    setTimeout(() => void this.drawPk());
+    this.send();
   }
 
   cancelPhoto(): void {
@@ -711,6 +730,14 @@ export class CarpoolRidePage implements OnDestroy {
   back(): void {
     if (this.search) this.nav.navigateBack('/carpool/results', { queryParams: toParams(this.search) });
     else this.nav.navigateBack('/customer-tabs/trips');
+  }
+
+  /** W35: the banner strip's button: Chat or Message, Rate, or Search. */
+  bannerAct(): void {
+    const act = (this.banner as { act?: string } | null)?.act;
+    if (act === 'rate') this.openRate();
+    else if (act === 'search') this.findAnother();
+    else if (act === 'chat') this.messageDriver();
   }
 
   messageDriver(): void {

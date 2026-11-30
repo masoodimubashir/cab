@@ -36,7 +36,7 @@ type Step = 'enter' | 'wrong' | 'right' | 'done';
           <p class="t13 muted" style="text-align: center">{{ p.seats }} {{ p.seats === 1 ? 'seat' : 'seats' }} · {{ p.pickup.name }}</p>
 
           <ng-container *ngIf="step !== 'done'">
-            <p class="t13" style="text-align: center; margin-top: 22px" *ngIf="step === 'enter'">Ask {{ p.rider.first_name }} for the 4-digit code in the app, and check the face matches the photo.</p>
+            <p class="t13" style="text-align: center; margin-top: 22px" *ngIf="step === 'enter'">Ask {{ p.rider.first_name }} for the 4-digit code in the app{{ p.rider.photo_url ? ', and check the face matches the photo' : '' }}.</p>
             <label class="code" [class.bad]="step === 'wrong'" [class.ok]="step === 'right'" (click)="field.focus()">
               <span *ngFor="let i of [0, 1, 2, 3]" [class.cur]="step === 'enter' && !locked && i === digits.length">{{ digits[i] || '' }}</span>
             </label>
@@ -54,7 +54,6 @@ type Step = 'enter' | 'wrong' | 'right' | 'done';
               <p class="row t13 bad-line"><ion-icon name="lock-closed-outline"></ion-icon>Too many wrong codes</p>
               <p class="t13 muted" style="text-align: center; margin-top: 6px; line-height: 1.5">Checking is locked until {{ unlockAt }}. Message {{ p.rider.first_name }}, or mark a no-show if they never turn up.</p>
             </ng-container>
-            <p class="t12 muted" style="text-align: center; margin-top: 14px; line-height: 1.5">Without the right code, {{ p.rider.first_name }} can't be marked as picked up.</p>
           </ng-container>
 
           <p class="row t13" *ngIf="step === 'done'" style="justify-content: center; gap: 6px; margin-top: 22px; font-weight: 700">

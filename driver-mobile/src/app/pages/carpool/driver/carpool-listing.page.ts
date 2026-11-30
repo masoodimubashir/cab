@@ -8,7 +8,7 @@ import { CarpoolTrackerService } from './carpool-tracker.service';
 import { arrivedLine, noShowButton, waitedLine } from './carpool-wait';
 import { DriverBanner, driverBanner } from './driver-banner';
 import { CarpoolEditInput, CarpoolJoinRequest, CarpoolListing } from '../carpool.models';
-import { RouteOption, createMap, drawRoutes, fetchRouteOptions, loadCarpoolMaps, toPath } from './carpool-map';
+import { RouteOption, createMap, drawRoutes, drawStretch, fetchRouteOptions, loadCarpoolMaps, toPath } from './carpool-map';
 import { addDays, cancelReasonLabel, clock, daysFromToday, durationLabel, indiaDate, indiaIso, indiaTime, kmLabel, priceLabel, whenLabel } from './carpool-format';
 
 type Mode = 'view' | 'edit' | 'route';
@@ -56,11 +56,25 @@ export class CarpoolListingPage implements OnDestroy {
   horizonDays = 30;
   /** The server moves the departure by this much; 10 is only the fallback for the button text. */
   delayMinutes = 10;
-  retentionDays = 1;
+  chatDays = 1;
 
   mode: Mode = 'view';
   menuOpen = false;
-  sheet: Sheet = null;
+  private _sheet: Sheet = null;
+  get sheet(): Sheet { return this._sheet; }
+  /** W27: the map shows the open rider's stretch while their sheet (or its remove/no-show step) is up. */
+  set sheet(v: Sheet) {
+    const was = this.stretchOn, wasFull = this.mapFull;
+    this._sheet = v;
+    if (was !== this.stretchOn || wasFull !== this.mapFull) setTimeout(() => this.drawSaved());
+  }
+  /** CL-100: as in mockup 8b, 8d, 8g, 10, 12 and 13, a sheet on the carpool page sits over a full-screen map. */
+  get mapFull(): boolean {
+    return this.mode === 'view' && (this.stretchOn || this._sheet === 'cancel');
+  }
+  get stretchOn(): boolean {
+    return !!this.rider && (this._sheet === 'rider' || this._sheet === 'remove' || this._sheet === 'noshow');
+  }
 
   draft: Draft | null = null;
   saving = false;
@@ -108,7 +122,7 @@ export class CarpoolListingPage implements OnDestroy {
     this.carpool.config().subscribe((c) => {
       this.horizonDays = c.publish_horizon_days ?? 30;
       this.delayMinutes = c.delay_minutes ?? 10;
-      this.retentionDays = c.chat_retention_days ?? 1;
+      this.chatDays = c.chat_visible_days ?? c.chat_retention_days ?? 1;
     });
   }
 
@@ -134,7 +148,7 @@ export class CarpoolListingPage implements OnDestroy {
   /** W21 (mockup "Ride banner, Driver"): the banner at the top of the page. */
   get banner(): DriverBanner | null {
     if (!this.listing) return null;
-    return driverBanner({ listing: this.listing, now: this.now, location: this.locationState, delayMsg: this.delayMsg, delayMinutes: this.delayMinutes, retentionDays: this.retentionDays });
+    return driverBanner({ listing: this.listing, now: this.now, location: this.locationState, delayMsg: this.delayMsg, delayMinutes: this.delayMinutes, chatDays: this.chatDays });
   }
 
   private get locationState(): 'sharing' | 'starting' | 'off' | 'none' {
@@ -148,10 +162,24 @@ export class CarpoolListingPage implements OnDestroy {
   bannerAct(): void {
     switch (this.banner?.act) {
       case 'late': this.delay(); break;
-      case 'requests': void this.nav.navigateRoot('/carpool/inbox'); break;
+      case 'requests': this.tab = 'requests'; break;
       case 'location': void this.turnOnLocation(); break;
       case 'complete': this.completeRide(); break;
+      case 'start': this.startRide(); break;
+      case 'plans': void this.nav.navigateForward('/carpool-signup/plans'); break;
+      case 'documents': void this.nav.navigateForward('/carpool/documents'); break;
+      case 'requestsOn': this.turnRequestsOn(); break;
+      case 'noshow': {
+        const here = this.listing?.riders?.find((r) => r.ride_state === 'waiting' && r.arrived_at);
+        if (here) this.openRider(here);
+        break;
+      }
     }
+  }
+
+  /** W35: the "Requests are off" strip turns them back on (the same switch as on Home). */
+  private turnRequestsOn(): void {
+    this.carpool.setRequests(true).subscribe({ next: () => this.load(), error: () => this.load() });
   }
 
   get bannerBusy(): boolean {
@@ -222,12 +250,59 @@ export class CarpoolListingPage implements OnDestroy {
         if (this.rider) this.rider = l.riders?.find((x) => x.id === this.rider!.id) ?? this.rider; // keep an open sheet current
         void this.tracker.follow(l); // L1.2: share the position while this carpool is on the road
         setTimeout(() => this.drawSaved());
+        this.loadRequests(l);
       },
       error: () => {
         this.loading = false;
         this.loadError = true;
       },
     });
+  }
+
+  // ── W30/W32: Riders | Requests switch ──
+
+  tab: 'riders' | 'requests' = 'riders';
+  /** This carpool's requests waiting for an answer (from the Inbox list). */
+  waiting: CarpoolJoinRequest[] = [];
+
+  private loadRequests(l: CarpoolListing): void {
+    if (l.status !== 'published' && l.status !== 'in_progress') { this.waiting = []; return; }
+    this.carpool.inbox().subscribe({
+      next: (box) => { this.waiting = box.active.find((g) => g.listing.id === l.id)?.requests ?? []; },
+      error: () => { this.waiting = []; },
+    });
+  }
+
+  /** Which Requests case the tab shows (mockup 8, 8l, 8m, 8n, 9, 13b). */
+  get requestsCase(): 'list' | 'ended' | 'off' | 'full' | 'none' {
+    const l = this.listing;
+    if (!l || l.status === 'completed' || l.status === 'cancelled') return 'ended';
+    if (this.waiting.length) return 'list';
+    if (!l.accepting_requests) return 'off';
+    if (l.seats_taken >= l.seats_total) return 'full';
+    return 'none';
+  }
+
+  /**
+   * Mockup 8l: "1 seat left. Accepting one fills the carpool and closes the other." The second sentence shows
+   * when more than one request waits and accepting one of them would take every seat left.
+   */
+  get seatsLeftNote(): string {
+    const l = this.listing;
+    if (!l) return '';
+    const left = l.seats_total - l.seats_taken;
+    const base = `${this.seatWord(left)} left.`;
+    if (this.waiting.length < 2 || !this.waiting.some((r) => r.seats >= left)) return base;
+    return `${base} Accepting one fills the carpool and closes the ${this.waiting.length === 2 ? 'other' : 'others'}.`;
+  }
+
+  /** W28: a request row opens the request on the map (7b3). */
+  openRequestChat(r: CarpoolJoinRequest): void {
+    if (this.listing) void this.nav.navigateForward(`/carpool/listing/${this.listing.id}/request/${r.id}`);
+  }
+
+  turnRequestsOnFromTab(): void {
+    this.turnRequestsOn();
   }
 
   // ── labels ──
@@ -427,7 +502,12 @@ export class CarpoolListingPage implements OnDestroy {
     const path = this.mode === 'route'
       ? null
       : this.draft?.route?.path ?? toPath(this.listing.route_polyline);
-    if (path) this.clearDrawn = drawRoutes(this.map, [path], 0);
+    const r = this.rider;
+    // Over a full-screen map the sheet hides the bottom: fit the drawing into the part above it.
+    const sheetH = this.mapFull ? (document.querySelector('app-carpool-listing .bsheet') as HTMLElement | null)?.offsetHeight ?? 0 : 0;
+    const pad = (n: number) => (sheetH ? { top: n + 40, right: n, bottom: sheetH + n, left: n } : n);
+    if (path && this.stretchOn && r) this.clearDrawn = drawStretch(this.map, path, r.pickup, r.drop, pad(48));
+    else if (path) this.clearDrawn = drawRoutes(this.map, [path], 0, undefined, pad(28));
     else this.clearDrawn = drawRoutes(this.map, this.routes.map((r) => r.path), this.routeChoice, (i) => this.pickRoute(i));
   }
 
@@ -554,7 +634,7 @@ export class CarpoolListingPage implements OnDestroy {
 
   get seatsHint(): string {
     const taken = this.listing?.seats_taken ?? 0;
-    return taken ? `${taken} ${taken === 1 ? 'rider is' : 'riders are'} in, so not below ${taken}` : `Your car has ${this.carSeats}`;
+    return taken ? `${taken} ${taken === 1 ? 'seat is' : 'seats are'} taken, so not below ${taken}` : `Your car has ${this.carSeats}`;
   }
 
   get draftWhen(): string {
@@ -809,9 +889,11 @@ export class CarpoolListingPage implements OnDestroy {
   }
 
   get cancelText(): string {
-    return this.riders
-      ? "Your riders are told it's cancelled by you, and the carpool is removed from search."
-      : "Nobody has joined yet. The carpool is removed from search, and this can't be undone.";
+    // Mockup 8g: "Sana, Aamir and Tariq are told."
+    const names = (this.listing?.riders ?? []).map((r) => r.rider.first_name);
+    if (!this.riders || !names.length) return "Nobody has joined yet. The carpool is removed from search, and this can't be undone.";
+    const who = names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+    return `${who} ${names.length === 1 ? 'is' : 'are'} told.`;
   }
 
   // ── helpers ──

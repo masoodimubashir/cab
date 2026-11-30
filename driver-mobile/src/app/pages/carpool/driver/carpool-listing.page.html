@@ -1,5 +1,5 @@
 <ion-content class="cp" (click)="menuOpen && $any($event.target).closest('.pop, .menu-btn') === null ? (menuOpen = false) : null">
-  <div class="skel" *ngIf="loading"><i class="skel-l w60"></i><i class="skel-c"></i><i class="skel-c"></i><i class="skel-l w40"></i></div>
+  <div class="ls" *ngIf="loading" aria-busy="true" aria-label="Loading" style="padding:0"><i class="sk" style="width:100%;height:calc(144px + env(safe-area-inset-top));border-radius:0"></i><div style="padding:12px 16px"><i class="sk" style="width:100%;height:214px;border-radius:20px"></i><i class="sk" style="width:100%;height:32px;border-radius:10px;margin-top:12px"></i><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:58%;height:14px;border-radius:8px"></i><i class="sk" style="width:74%;height:12px;border-radius:8px"></i></div><i class="sk" style="width:44px;height:30px;border-radius:8px"></i></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:58%;height:14px;border-radius:8px"></i><i class="sk" style="width:74%;height:12px;border-radius:8px"></i></div><i class="sk" style="width:44px;height:30px;border-radius:8px"></i></div><div class="ls-row" style="margin-top:14px"><i class="sk" style="width:40px;height:40px;border-radius:50%;flex:none"></i><div class="ls-col"><i class="sk" style="width:58%;height:14px;border-radius:8px"></i><i class="sk" style="width:74%;height:12px;border-radius:8px"></i></div><i class="sk" style="width:44px;height:30px;border-radius:8px"></i></div></div></div>
 
   <ng-container *ngIf="listing as l">
     <!-- 8i: change route -->
@@ -11,7 +11,7 @@
       <p class="t13 muted">{{ l.start.name }} to {{ l.end.name }}.<ng-container *ngIf="riders"> Riders whose pickup is off the new route are told.</ng-container></p>
     </div>
 
-    <div class="map lst-map" [class.tall]="mode === 'route'">
+    <div class="map lst-map" [class.tall]="mode === 'route'" [class.full]="mapFull" [style.display]="mode === 'edit' ? 'none' : null">
       <div class="gm" #mapEl></div>
       <div class="map-msg" *ngIf="routesLoading && mode === 'route'">Finding routes…</div>
       <ng-container *ngIf="mode !== 'route'">
@@ -26,11 +26,29 @@
     </div>
 
     <!-- 8: the carpool -->
-    <div class="cp-wrap" *ngIf="mode === 'view'" style="padding-top: 14px">
+    <div class="cp-wrap" *ngIf="mode === 'view'" style="padding: 12px 16px 16px">
       <cp-ride-banner *ngIf="banner as b" [b]="b" [busy]="bannerBusy" (act)="bannerAct()"></cp-ride-banner>
 
-      <h2 class="d-h" *ngIf="l.status !== 'cancelled'">{{ ridersHeading }}</h2>
-      <ng-container *ngIf="l.riders?.length && l.status !== 'cancelled'; else noRiders">
+      <nav class="seg-slim" *ngIf="l.status !== 'cancelled'" role="tablist" aria-label="Riders or requests">
+        <button role="tab" [class.on]="tab === 'riders'" [attr.aria-selected]="tab === 'riders'" (click)="tab = 'riders'">Riders · {{ l.riders?.length || 0 }}</button>
+        <button role="tab" [class.on]="tab === 'requests'" [attr.aria-selected]="tab === 'requests'" (click)="tab = 'requests'">Requests{{ waiting.length ? ' · ' + waiting.length : '' }}</button>
+      </nav>
+      <!-- Requests tab: every case (8l list, 8m off, 8n none, full, 13b ended) -->
+      <ng-container *ngIf="tab === 'requests' && l.status !== 'cancelled'" [ngSwitch]="requestsCase">
+        <ng-container *ngSwitchCase="'list'">
+          <button class="stop" *ngFor="let r of waiting" (click)="openRequestChat(r)">
+            <span class="av">{{ r.rider.initials }}</span>
+            <span class="grow"><span class="d-title">{{ r.rider.name }}</span><span class="seatpill amber"><ion-icon name="people-outline" aria-hidden="true"></ion-icon>{{ seatWord(r.seats) }}</span><span class="pd">Wants to join · {{ r.pickup.name }} → {{ r.drop.name }}</span></span>
+            <ion-icon class="muted" name="chevron-forward-outline"></ion-icon>
+          </button>
+          <p class="t12 muted" *ngIf="l.seats_total - l.seats_taken > 0" style="margin: 6px 2px 0">{{ seatsLeftNote }}</p>
+        </ng-container>
+        <div class="rq-empty" *ngSwitchCase="'off'"><span class="rq-ic"><ion-icon name="lock-closed-outline"></ion-icon></span><b>Requests are off</b><small>Riders can't ask to join your carpools.</small><button class="d-btn line" (click)="turnRequestsOnFromTab()">Turn on requests</button></div>
+        <div class="rq-empty" *ngSwitchCase="'full'"><span class="rq-ic"><ion-icon name="people-outline"></ion-icon></span><b>Carpool is full</b><small>Riders can ask again if a seat opens.</small></div>
+        <div class="rq-empty" *ngSwitchCase="'ended'"><span class="rq-ic"><ion-icon name="checkmark-circle"></ion-icon></span><b>Requests are closed</b><small>This carpool has ended.</small></div>
+        <div class="rq-empty" *ngSwitchCase="'none'"><span class="rq-ic"><ion-icon name="notifications-outline"></ion-icon></span><b>No requests yet</b><small>We'll tell you when a rider asks to join.</small></div>
+      </ng-container>
+      <ng-container *ngIf="tab === 'riders' && l.riders?.length && l.status !== 'cancelled'; else noRiders">
         <ng-container *ngIf="l.status === 'published'">
           <button class="stop" *ngFor="let r of l.riders" (click)="openRider(r)">
             <span class="av">{{ r.rider.initials }}</span>
@@ -52,31 +70,36 @@
           </ng-container>
         </ng-container>
       </ng-container>
-      <p class="ride-note" *ngIf="l.status === 'in_progress' && allIn && !l.can_complete">Complete ride unlocks once every rider is dropped or marked no-show.</p>
+      <p class="ride-note" *ngIf="tab === 'riders' && l.status === 'in_progress' && allIn && !l.can_complete">Complete ride unlocks once every rider is dropped or marked no-show.</p>
       <p class="keep-note" style="margin-top: 12px" *ngIf="l.chats_deleted && l.status === 'cancelled'"><ion-icon name="chatbubble-outline"></ion-icon>This chat was deleted.</p>
       <ng-template #noRiders>
-        <div class="d-card row" style="gap: 12px" *ngIf="l.status !== 'cancelled'">
+        <div class="d-card row" style="gap: 12px" *ngIf="tab === 'riders' && l.status !== 'cancelled'">
           <ion-icon name="people-outline" class="muted" style="font-size: 22px"></ion-icon>
-          <p class="t13 muted grow">No riders yet. Riders along your route can ask to join.</p>
+          <p class="t13 muted grow">No riders yet.</p>
         </div>
       </ng-template>
     </div>
 
     <!-- 8h / 8k: edit in place -->
-    <div class="cp-wrap" *ngIf="mode === 'edit' && draft as d" style="padding-top: 14px">
-      <div class="split" style="align-items: center">
-        <label class="tchip" aria-label="Change departure time">{{ draftWhen }}<ion-icon name="chevron-down-outline"></ion-icon>
-          <input type="datetime-local" [value]="draftLocal" [min]="minLocal" [max]="maxLocal" (change)="pickWhen($any($event.target).value)">
-        </label>
-        <span class="status warn" style="font-size: 12px; padding: 5px 9px">{{ saveError ? 'Not saved' : 'Editing' }}</span>
+    <!-- 8h (W29): laid out like Publish 5; a pencil by the title marks editing -->
+    <div class="cp-wrap hm" *ngIf="mode === 'edit' && draft as d">
+      <div class="d-head" style="margin-bottom: 4px">
+        <button class="icon-btn" aria-label="Discard changes and go back" (click)="back()"><ion-icon name="chevron-back-outline"></ion-icon></button>
+        <h1 class="ed-h"><span class="ed-ic" aria-hidden="true"><ion-icon name="create-outline"></ion-icon></span>Edit carpool</h1>
       </div>
-      <div class="rt-edit">
-        <div class="rt"><span class="rail"><i></i><b></b><i class="end"></i></span><span>{{ l.start.name }}</span><span>{{ l.end.name }}</span></div>
-        <button class="d-btn line mini" (click)="openRoutes()">Change route<ion-icon name="chevron-forward-outline"></ion-icon></button>
+      <p class="t13 muted">{{ l.start.name }} to {{ l.end.name }}<ng-container *ngIf="l.route_summary">, {{ l.route_summary.charAt(0).toLowerCase() + l.route_summary.slice(1) }}</ng-container></p>
+      <div class="glist" style="margin-top: 16px">
+        <div class="gl-row">
+          <span class="k">Leaving at</span>
+          <label class="val" aria-label="Change departure time">{{ draftWhen }}<input type="datetime-local" class="pick" [value]="draftLocal" [min]="minLocal" [max]="maxLocal" (change)="pickWhen($any($event.target).value)"></label>
+        </div>
+        <div class="gl-row">
+          <span class="k">Route<small>{{ d.route ? 'New: ' + draftRouteLine : l.start.name + ' to ' + l.end.name }}</small></span>
+          <button class="val" (click)="openRoutes()">Change</button>
+        </div>
       </div>
-      <p class="t12" style="margin-top: 6px; color: var(--cp-green); font-weight: 700" *ngIf="d.route">New route: {{ draftRouteLine }}</p>
 
-      <div class="glist" style="margin-top: 14px">
+      <div class="glist" style="margin-top: 12px">
         <div class="gl-row">
           <span class="k">Seats<small>{{ seatsHint }}</small></span>
           <div class="stepper">
@@ -90,16 +113,13 @@
           <span class="money" [class.off]="d.free">₹<input [value]="d.price ?? ''" inputmode="numeric" [disabled]="d.free" (input)="onPrice($any($event.target).value)" aria-label="Price per seat in rupees"></span>
         </div>
         <div class="gl-row">
-          <span class="k">Free ride</span>
+          <span class="k">Free ride<small>Riders pay nothing</small></span>
           <button class="tog" [class.off]="!d.free" role="switch" [attr.aria-checked]="d.free" aria-label="Free ride" (click)="d.free = !d.free"></button>
         </div>
       </div>
       <p class="t12" style="margin-top: 6px; color: var(--cp-red)" *ngIf="draftError">{{ draftError }}</p>
 
-      <div class="d-card row" style="margin-top: 14px; gap: 12px">
-        <ion-icon name="people-outline" class="muted" style="font-size: 22px"></ion-icon>
-        <div class="grow"><p class="d-title">{{ riders ? riders + ' seats taken' : 'No riders yet' }}</p><p class="t12 muted">{{ riderNote }}</p></div>
-      </div>
+      <div class="info" style="margin-top: 12px"><p>{{ riderNote }}</p></div>
       <p class="okline" role="status" *ngIf="saved"><ion-icon name="checkmark-circle"></ion-icon>{{ savedText }}</p>
     </div>
 
@@ -168,7 +188,7 @@
 
 <!-- 8b: rider options before the ride -->
 <ng-container *ngIf="sheet === 'rider' && rider as r">
-  <div class="scrim" (click)="sheet = null"></div>
+  <div class="scrim clear" (click)="sheet = null"></div>
   <div class="bsheet" role="dialog" aria-modal="true" aria-labelledby="rider-h">
     <div class="grab"></div>
     <div class="who-h">
@@ -186,7 +206,7 @@
       <div class="rt"><span class="rail"><i></i><b></b><i class="end"></i></span><span><span class="label">Pickup</span>{{ r.pickup.name }}</span><span><span class="label">Drop</span>{{ r.drop.name }}</span></div>
       <div class="hm-facts" style="border-top: 0; margin-top: 10px; padding-top: 0"><span class="chip"><ion-icon name="people-outline" aria-hidden="true"></ion-icon>{{ seatWord(r.seats) }}</span><span class="chip"><ion-icon name="cash-outline" aria-hidden="true"></ion-icon>{{ r.is_free ? 'Free ride' : '₹' + r.total }}</span></div>
       <button class="paid" *ngIf="!r.is_free" [class.on]="r.paid_marked" role="checkbox" [attr.aria-checked]="r.paid_marked" (click)="togglePaid(r)">
-        <span class="tick"></span><span class="grow">Paid ₹{{ r.total }}<small>A reminder for you. Riders don't see it.</small></span>
+        <span class="tick"></span><span class="grow">Paid ₹{{ r.total }}<small>Only you see this.</small></span>
       </button>
     </div>
     <div class="qa three">
@@ -196,7 +216,6 @@
     </div>
     <ng-container *ngIf="listing?.status === 'published'">
       <button class="d-btn redline" style="width: 100%; margin-top: 14px; min-height: 48px" (click)="sheet = 'remove'">Remove from carpool</button>
-      <p class="t12 muted" style="margin-top: 10px; text-align: center">Check code and No-show appear after Start ride.</p>
     </ng-container>
     <!-- 10: waiting rider on the road -->
     <ng-container *ngIf="listing?.status === 'in_progress' && r.ride_state === 'waiting'">
@@ -223,7 +242,7 @@
       <span class="av">{{ r.rider.initials }}</span>
       <div class="grow"><h2 id="remove-h">Remove {{ r.rider.first_name }} from this carpool?</h2><p class="t13 muted">{{ r.pickup.name }} · {{ seatWord(r.seats) }}</p></div>
     </div>
-    <p class="t14" style="margin-top: 16px; line-height: 1.5">{{ r.rider.first_name }} is told, and {{ r.seats === 1 ? 'the seat opens' : 'the seats open' }} for new requests.</p>
+    <p class="t14" style="margin-top: 16px; line-height: 1.5">{{ r.rider.first_name }} is told, leaves the group chat, and {{ r.seats === 1 ? 'the seat opens' : 'the seats open' }} for new requests.</p>
     <p class="t13 muted" style="margin-top: 8px; line-height: 1.5">If {{ r.rider.first_name }} just doesn't turn up after Start ride, use No-show instead.</p>
     <div class="errbar" role="alert" *ngIf="riderError">
       <ion-icon name="alert-circle-outline"></ion-icon>
@@ -249,7 +268,7 @@
       <div class="grow"><h2 id="noshow-h">Mark {{ r.rider.first_name }} as no-show?</h2><p class="t13 muted">{{ r.pickup.name }}<ng-container *ngIf="waitedFor(r) as w"> · {{ w }}</ng-container></p></div>
     </div>
     <p class="t14" style="margin-top: 16px; line-height: 1.5">{{ r.rider.first_name }} is told about the no-show and taken off this ride. You can carry on with the other riders.</p>
-    <div class="info"><ion-icon name="information-circle-outline"></ion-icon><p>Do this only after you've reached the pickup and waited. If {{ r.rider.first_name }} is running late, send a message first.</p></div>
+    <div class="info"><ion-icon name="information-circle-outline"></ion-icon><p>If {{ r.rider.first_name }} is running late, send a message first.</p></div>
     <div class="errbar" role="alert" *ngIf="riderError">
       <ion-icon name="alert-circle-outline"></ion-icon>
       <span class="grow"><b>Couldn't mark the no-show</b><small>{{ riderError }}</small></span>

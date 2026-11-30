@@ -18,7 +18,7 @@ describe('driver ride banner', () => {
     pending_count: 0, can_complete: false, riders_rode: 0, group_chat_id: 3, chats_deleted: false, ...over,
   });
   const make = (l: any, over: Partial<DriverBannerInput> = {}) =>
-    driverBanner({ listing: l, now: DEP - 82 * 60000, location: 'none', delayMsg: null, delayMinutes: 10, retentionDays: 1, ...over });
+    driverBanner({ listing: l, now: DEP - 82 * 60000, location: 'none', delayMsg: null, delayMinutes: 10, chatDays: 1, ...over });
 
   it('shows the time and the route on every state', () => {
     const b = make(listing());
@@ -28,7 +28,7 @@ describe('driver ride banner', () => {
 
   describe('not started (deep green)', () => {
     it('says when Start ride opens and counts down to it, with +10 min in the strip', () => {
-      const b = make(listing());
+      const b = make(listing({ seats_taken: 3 }));
       expect(b.tone).toBe('wait');
       expect(b.chip).toBe('Upcoming');
       expect(b.line).toBe(`Start ride opens at ${clock(at(-60))}`);
@@ -36,6 +36,12 @@ describe('driver ride banner', () => {
       expect(b.note).toBe('Running late?');
       expect(b.action).toBe('+10 min');
       expect(b.act).toBe('late');
+      expect(b.foot).toEqual({ seats: '3 of 4 seats', price: '₹60' });
+    });
+
+    it('says Full when every seat is taken', () => {
+      expect(make(listing()).line).toBe('Full');
+      expect(make(listing({ is_free: true })).foot?.price).toBe('Free');
     });
 
     it('counts hours when Start ride is further away', () => {
@@ -44,7 +50,7 @@ describe('driver ride banner', () => {
 
     it('says Start ride is open and when it leaves', () => {
       const b = make(listing({ can_start: true }), { now: DEP - 14 * 60000 });
-      expect(b.line).toBe('Start ride is open · leaves in 14 min');
+      expect(b.line).toBe('Start ride is open');
       expect(b.ring).toEqual(jasmine.objectContaining({ text: '14', unit: 'min' }));
     });
 
@@ -56,7 +62,7 @@ describe('driver ride banner', () => {
 
     it('points to waiting join requests', () => {
       const b = make(listing({ pending_count: 2 }));
-      expect(b.note).toBe('2 join requests waiting');
+      expect(b.note).toBe('2 join requests');
       expect(b.action).toBe('See');
       expect(b.act).toBe('requests');
     });
@@ -69,14 +75,17 @@ describe('driver ride banner', () => {
     it('is mid blue when requests are switched off', () => {
       const b = make(listing({ accepting_requests: false, seats_taken: 1 }));
       expect(b.tone).toBe('rare');
-      expect(b.line).toBe('Not taking join requests');
+      expect(b.line).toBe('Requests are off');
+      expect(b.note).toBe("Riders can't ask to join");
+      expect(b.act).toBe('requestsOn');
     });
 
     it('is mid blue when the departure time has passed and it was not started', () => {
       const b = make(listing({ can_start: true }), { now: DEP + 15 * 60000 });
       expect(b.tone).toBe('rare');
       expect(b.line).toBe(`It's ${clock(at(15))} and the ride hasn't started`);
-      expect(b.note).toBe('Start now, or it will be cancelled.');
+      expect(b.note).toBe('Cancelled tonight if not started');
+      expect(b.act).toBe('start');
       expect(b.ring.kind).toBe('icon');
     });
   });
@@ -89,26 +98,29 @@ describe('driver ride banner', () => {
       expect(b.tone).toBe('go');
       expect(b.live).toBeTrue();
       expect(b.line).toBe(`Next pickup: Aamir, about ${clock(at(15))}`);
-      expect(b.small).toBe(`Arrival about ${clock(at(25))} · sharing your location`);
+      expect(b.note).toBe('Sharing your location');
       expect(b.ring).toEqual(jasmine.objectContaining({ text: '1/3', unit: 'picked up' }));
     });
 
     it('says location is turning on while Android asks', () => {
       const b = make(road([rider('Aamir')]), { now: DEP + 5 * 60000, location: 'starting' });
-      expect(b.small).toContain('turning on location');
+      expect(b.note).toContain('Turning on location');
     });
 
     it('counts the wait at a pickup and when No-show opens (L1.4)', () => {
       const waiting = rider('Aamir', { arrived_at: at(13), no_show_state: 'waiting', no_show_opens_at: at(18) });
       const b = make(road([waiting]), { now: DEP + 15 * 60000 + 40000, location: 'sharing' });
       expect(b.line).toBe("Waiting for Aamir at Aamir's stop");
-      expect(b.small).toBe(`No-show opens in 2:20 · arrival about ${clock(at(25))}`);
+      expect(b.note).toBe('No-show opens in');
+      expect(b.tag).toBe('2:20');
       expect(b.ring).toEqual(jasmine.objectContaining({ text: '2:40', unit: 'waiting' }));
     });
 
     it('says No-show is open once the wait is over', () => {
       const waiting = rider('Aamir', { arrived_at: at(13), no_show_state: 'waiting', no_show_opens_at: at(18) });
-      expect(make(road([waiting]), { now: DEP + 19 * 60000 }).small).toContain('No-show is open');
+      const b = make(road([waiting]), { now: DEP + 19 * 60000 });
+      expect(b.note).toBe("Aamir hasn't turned up");
+      expect(b.act).toBe('noshow');
     });
 
     it('names the next drop once everyone is in', () => {
@@ -125,7 +137,7 @@ describe('driver ride banner', () => {
 
     it('points to a join request that comes in on the road', () => {
       const b = make(road([rider('Aamir')], { pending_count: 1 }), { now: DEP + 5 * 60000, location: 'sharing' });
-      expect(b.note).toBe('1 join request waiting');
+      expect(b.note).toBe('1 join request on the way');
       expect(b.act).toBe('requests');
     });
 
@@ -153,33 +165,35 @@ describe('driver ride banner', () => {
       const b = make(done());
       expect(b.tone).toBe('done');
       expect(b.chip).toBe('Completed');
-      expect(b.line).toBe(`2 of 3 riders rode · ${clock(at(1))} to ${clock(at(34))}`);
-      expect(b.note).toBe('Chats are deleted 1 day after the trip');
+      expect(b.line).toBe('2 of 3 riders rode');
+      expect(b.note).toBe('Messages show for 1 day after the trip');
+      expect(make(done(), { chatDays: 3 }).note).toBe('Messages show for 3 days after the trip');
       expect(b.ring).toEqual({ kind: 'done', icon: 'checkmark' });
     });
 
     it('says when the chat is already deleted', () => {
-      expect(make(done({ chats_deleted: true })).note).toBe('This chat was deleted');
+      expect(make(done({ chats_deleted: true })).note).toBe('The chats were deleted');
     });
 
     it('says when it completed by itself or Dream Cabs ended it', () => {
-      expect(make(done({ completed_by: 'auto' })).note).toBe('Completed by itself');
-      expect(make(done({ completed_by: 'admin' })).note).toBe('Ended by Dream Cabs');
+      expect(make(done({ completed_by: 'auto' })).line).toBe('Completed by itself');
+      expect(make(done({ completed_by: 'admin' })).line).toBe('Ended by Dream Cabs');
     });
 
     it('says when nobody rode', () => {
       const b = make(done({ riders_rode: 0, counts_as_ride: false }));
       expect(b.line).toBe('Nobody rode');
+      expect(b.note).toBe("It doesn't count as a ride");
     });
 
     it('is deep blue with a dashed ring and the reason when cancelled', () => {
       const c = (reason: string, note: string | null = null) => make(listing({ status: 'cancelled', cancel_reason: reason, cancel_note: note }));
-      expect(c('driver', 'The car broke down')).toEqual(jasmine.objectContaining({ tone: 'over', chip: 'Cancelled', line: 'Cancelled by you', note: 'Your reason: the car broke down' }));
-      expect(c('driver').small).toBe('Riders were told');
+      expect(c('driver', 'The car broke down')).toEqual(jasmine.objectContaining({ tone: 'over', chip: 'Cancelled', line: 'Cancelled by you', note: 'Reason: the car broke down' }));
+      expect(c('driver').note).toBe('Riders were told');
       expect(c('driver').ring).toEqual({ kind: 'broken', icon: 'close' });
       expect(c('admin').line).toBe('Cancelled by Dream Cabs');
-      expect(c('plan_ended')).toEqual(jasmine.objectContaining({ line: 'Your plan had ended', ring: { kind: 'broken', icon: 'card-outline' } }));
-      expect(c('documents')).toEqual(jasmine.objectContaining({ line: 'A document had expired', ring: { kind: 'broken', icon: 'document-text-outline' } }));
+      expect(c('plan_ended')).toEqual(jasmine.objectContaining({ line: 'Your plan ended', act: 'plans', ring: { kind: 'broken', icon: 'card-outline' } }));
+      expect(c('documents')).toEqual(jasmine.objectContaining({ line: 'A document had expired', act: 'documents', ring: { kind: 'broken', icon: 'document-text-outline' } }));
       expect(c('missed_departure')).toEqual(jasmine.objectContaining({ line: "It wasn't started", ring: { kind: 'broken', icon: 'calendar-outline' } }));
     });
   });
