@@ -64,7 +64,8 @@ export class CarpoolSearchPage implements OnInit {
     } else {
       this.date = clampDate(String(p['date'] ?? ''));
       this.seats = clampSeats(Number(p['seats'] ?? 1));
-      void this.locateMe(true);
+      // No auto-fill from the phone's location (Saqib, 2026-11-27): it raced the rider's typing.
+      // "Use my current location" in the place search still does it on a tap.
     }
     this.recent = recentSearches();
     this.carpool.config().subscribe((c) => {
@@ -189,7 +190,7 @@ export class CarpoolSearchPage implements OnInit {
 
   async useMyLocation(): Promise<void> {
     const which = this.picking ?? 'from';
-    const ok = await this.locateMe(false, which);
+    const ok = await this.locateMe(which);
     if (!ok) this.zone.run(() => (this.pickError = "We couldn't get your location. Search for it instead."));
   }
 
@@ -203,7 +204,7 @@ export class CarpoolSearchPage implements OnInit {
   }
 
   /** Fills a place with the phone's location ("your location"). */
-  private async locateMe(quiet: boolean, which: 'from' | 'to' = 'from'): Promise<boolean> {
+  private async locateMe(which: 'from' | 'to'): Promise<boolean> {
     this.locating = true;
     try {
       const fix = await this.geo.getCurrentPosition();
@@ -212,11 +213,7 @@ export class CarpoolSearchPage implements OnInit {
       const named = await placeName({ lat: fix.lat, lng: fix.lng });
       this.zone.run(() => {
         const place: RiderPlace = { lat: fix.lat, lng: fix.lng, name: named?.name ?? 'Your location', address: named?.address ?? 'Your location', mine: which === 'from' };
-        if (quiet) {
-          if (!this.from) this.from = place;
-        } else {
-          this.set(which, place);
-        }
+        this.set(which, place);
       });
       return true;
     } catch {

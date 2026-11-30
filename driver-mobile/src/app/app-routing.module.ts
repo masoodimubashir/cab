@@ -1,5 +1,4 @@
-import { NgModule, inject } from '@angular/core';
-import { AuthService } from './core/auth.service';
+import { NgModule } from '@angular/core';
 import { PreloadAllModules, RouterModule, Routes } from '@angular/router';
 import { AuthGuard } from './core/auth.guard';
 import { CarpoolEnabledGuard } from './pages/carpool/carpool-enabled.guard';
@@ -7,7 +6,11 @@ import { DriverTypeGuard } from './pages/carpool/signup/driver-type.guard';
 import { GuestGuard } from './core/guest.guard';
 import { ApprovedDriverGuard } from './core/approved-driver.guard';
 
-export const routes: Routes = [
+const routes: Routes = [
+  {
+    path: 'splash',
+    loadChildren: () => import('./pages/splash/splash.module').then((m) => m.SplashPageModule),
+  },
   {
     path: 'welcome',
     loadChildren: () => import('./pages/welcome/welcome.module').then((m) => m.WelcomePageModule),
@@ -109,14 +112,13 @@ export const routes: Routes = [
     canActivate: [AuthGuard, CarpoolEnabledGuard],
   },
   {
-    // No splash: opening the app goes straight to the welcome page, or to the dashboard when signed in.
     path: '',
-    redirectTo: () => (inject(AuthService).isLoggedIn() ? '/tabs/dashboard' : '/welcome'),
+    redirectTo: 'splash',
     pathMatch: 'full',
   },
   {
     path: '**',
-    redirectTo: '',
+    redirectTo: 'splash',
   },
 ];
 

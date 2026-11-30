@@ -43,3 +43,17 @@ describe('Choose a place: Choose on map (mockup 2b, 2c)', () => {
     expect(await page.phoneSpot()).toEqual({ lat: 34.05, lng: 74.79 });
   });
 });
+
+describe('Find a carpool: no location auto-fill', () => {
+  it('opens with an empty pickup and never asks the phone for its location by itself', () => {
+    const geo = { getCurrentPosition: jasmine.createSpy('getCurrentPosition').and.resolveTo({ lat: 34.05, lng: 74.79 }) };
+    const route = { snapshot: { queryParams: {} } };
+    const carpool = { config: () => ({ subscribe: () => undefined }) };
+    const zone = { run: (fn: () => any) => fn() } as unknown as NgZone;
+    const page = new CarpoolSearchPage(route as any, {} as any, {} as any, {} as any, geo as any, carpool as any, zone);
+    page.ngOnInit();
+    expect(geo.getCurrentPosition).not.toHaveBeenCalled();
+    expect(page.from).toBeFalsy();
+    expect(page.locating).toBeFalse();
+  });
+});

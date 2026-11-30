@@ -68,6 +68,8 @@ export class ApprovedDriverGuard implements CanActivate {
           if (err?.status === 401 || err?.status === 403) {
             return from(this.auth.logout()).pipe(map(() => this.router.parseUrl('/welcome')));
           }
+          // Offline: a driver last seen as carpool stays on the carpool pages, never the commercial tabs.
+          if (this.readCache(true)?.state === 'carpool') return of(this.toDecision('carpool'));
           return of(true);
         }),
       );
@@ -96,12 +98,12 @@ export class ApprovedDriverGuard implements CanActivate {
     ApprovedDriverGuard.writeStaticCache(state);
   }
 
-  private readCache(): CachedState | null {
+  private readCache(ignoreAge = false): CachedState | null {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     try {
       const parsed = JSON.parse(raw) as CachedState;
-      if (!parsed?.at || Date.now() - parsed.at > CACHE_TTL_MS) return null;
+      if (!parsed?.at || (!ignoreAge && Date.now() - parsed.at > CACHE_TTL_MS)) return null;
       return parsed;
     } catch {
       return null;
