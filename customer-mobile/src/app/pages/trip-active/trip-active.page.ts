@@ -141,7 +141,7 @@ export class TripActivePage implements OnInit, OnDestroy {
   payModalOpen = false;
   // What the server says is still owed on this trip, and whether it's payable
   // yet. `prepay` means the ride hasn't run — the rider is paying up front.
-  // Absent on older backends, where the page falls back to "pay once completed".
+  // Keep checkout closed until the API confirms a payable balance.
   paymentDue: { amount: number; payable: boolean; prepay: boolean } | null = null;
   // Per-city "Vehicle make & model" toggle (default ON). When false, the rider
   // sees only the number plate — the make/model line is hidden.
@@ -359,11 +359,13 @@ export class TripActivePage implements OnInit, OnDestroy {
       case 'ARRIVED_DROP':
         return shuttle
           ? { title: "You've arrived", sub: 'Your Shuttle was prepaid.' }
-          : { title: "You've arrived", sub: 'Please complete payment' };
+          : { title: "You've arrived", sub: 'Your driver has reached the destination.' };
       case 'COMPLETED':
         return shuttle
           ? { title: 'Shuttle trip complete', sub: 'Thanks for riding.' }
-          : { title: 'Trip complete', sub: 'Tap to pay & rate' };
+          : { title: 'Trip complete', sub: this.canPayNow ? 'A balance remains on this ride.'
+              : this.paymentDue?.amount === 0 ? 'Nothing left to pay. You can rate your ride.'
+              : 'Checking your final balance.' };
       case 'CANCELLED':
         return shuttle
           ? { title: 'Shuttle cancelled', sub: 'Refund is pending manual Razorpay processing.' }
@@ -498,9 +500,8 @@ export class TripActivePage implements OnInit, OnDestroy {
             if (typeof res.cancel_block_radius_m === 'number') {
               this.cancelBlockRadiusM = res.cancel_block_radius_m;
             }
-            if (res.payment_due) {
-              this.paymentDue = res.payment_due;
-            }
+            this.paymentDue = res.payment_due ?? null;
+            if (!this.canPayNow) this.payModalOpen = false;
             if (this.selectedPaymentMethod == null && this.trip.payment_method) {
               this.selectedPaymentMethod = this.trip.payment_method;
             }
@@ -550,7 +551,9 @@ export class TripActivePage implements OnInit, OnDestroy {
 
   /** Is there money to collect right now (before the ride, or after it)? */
   get canPayNow(): boolean {
-    return this.paymentDue ? this.paymentDue.payable : this.isCompleted();
+    const due = this.paymentDue;
+    if (!due?.payable || !(due.amount > 0)) return false;
+    return due.prepay ? this.trip?.status === 'PAYMENT_PENDING' : this.isCompleted();
   }
 
   /**
@@ -991,6 +994,10 @@ export class TripActivePage implements OnInit, OnDestroy {
     this.trip = { ...this.trip, status: p.status };
 
     if (changed) {
+      this.paymentDue = null;
+      this.payModalOpen = false;
+      this.couponPreview = null;
+      this.refresh();
       // The ETA target flips between pickup and drop across phases — drop any
       // stale value, then recompute for the new phase (or leave it cleared if
       // ETA no longer applies, e.g. ARRIVED_PICKUP / ARRIVED_DROP).
@@ -1358,6 +1365,7 @@ export class TripActivePage implements OnInit, OnDestroy {
   }
 
   async pay(): Promise<void> {
+    if (!this.canPayNow) return;
     // The shared sheet renders only the operator's enabled methods
     // (Online / GPay / Cash) and shows the cash deposit split.
     this.payModalOpen = true;
@@ -1367,6 +1375,7 @@ export class TripActivePage implements OnInit, OnDestroy {
    *  (GPay locked to UPI); Cash runs the upfront-deposit flow. */
   onPrivatePayMethod(method: PaymentChoice): void {
     this.payModalOpen = false;
+    if (!this.canPayNow) return;
     if (method === 'cash') {
       if (this.isCompleted()) {
         this.api.post(`/trips/${this.tripId}/pay/cash`, {}).subscribe({

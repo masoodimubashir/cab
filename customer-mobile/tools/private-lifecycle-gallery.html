@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Private ride · Customer screens</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f2;color:#102e29;font:16px/1.4 system-ui,sans-serif}main{max-width:1500px;margin:auto;padding:32px clamp(14px,4vw,56px) 64px}h1{font-size:clamp(24px,4vw,44px);letter-spacing:-.05em;margin:0}header p{margin:8px 0 22px;color:#475e56}nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px}button{font:inherit;color:inherit;border:1px solid #bbc9c2;background:white;border-radius:18px;padding:7px 13px;cursor:pointer}button[aria-pressed=true]{background:#103e32;color:white}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,355px),1fr));gap:24px;align-items:start}article{max-width:530px;min-width:0}h2{font-size:18px;margin:0 0 8px}.screen{background:#fff;border:1px solid #b6c6bf;border-radius:16px;overflow:hidden;box-shadow:0 5px 16px #173c2510}iframe{width:100%;height:740px;border:0;display:block}article p{font-size:14px;color:#456054;margin:8px 2px}button:focus-visible{outline:3px solid #009f66}
+</style>
+<main><header><h1>Private ride · Customer screens</h1><p>Actual app screens with a sample ₹1,280 SUMO ride from Sopore to Srinagar. Select a stage to inspect it.</p></header><nav aria-label="Ride stages"></nav><section aria-live="polite"></section></main>
+<script>
+const groups=[
+['Driver search',[['search','Searching near pickup','The customer has offered ₹1,280.'],['offers','Drivers answered','The price button selects a driver’s offer.']]],
+['Booking & payment',[['accepted','Driver accepted','The customer can review the fare and apply a coupon.'],['payment','Choose how to pay','Example cash split: ₹256 now and ₹1,024 at drop-off. Online checkout starts with the full ₹1,280.']]],
+['Pickup',[['confirmed','Booking confirmed','The agreed ride is confirmed.'],['approaching','Driver on the way','The trip panel switches to pickup tracking.'],['code','Driver arrived','Sample ride-start code at pickup.']]],
+['On the ride',[['riding','Ride in progress','The map follows the trip toward Srinagar.'],['arrived','At the destination','Arrival appears before the final balance is confirmed.']]],
+['Trip complete',[['paid','Online · paid in full','The customer can rate the ride. The balance is zero.'],['cash','Cash · balance remaining','With the sample deposit already paid, ₹1,024 remains.']]]
+];
+const nav=document.querySelector('nav'),section=document.querySelector('section');
+function render(i){section.replaceChildren();Array.from(nav.children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));for(const [id,title,note] of groups[i][1]){const a=document.createElement('article'),h=document.createElement('h2'),box=document.createElement('div'),frame=document.createElement('iframe'),p=document.createElement('p');h.textContent=title;box.className='screen';frame.title=title;frame.src='/?stage='+id+'#/'+(['search','offers'].includes(id)?'search':'trip/79');p.textContent=note;box.append(frame);a.append(h,box,p);section.append(a)}}
+groups.forEach(([name],i)=>{const b=document.createElement('button');b.textContent=name;b.onclick=()=>render(i);nav.append(b)});render(0);
+</script></html>

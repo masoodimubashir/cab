@@ -1,4 +1,4 @@
-<ion-content class="trip-page" [scrollY]="false">
+<ion-content class="trip-page" [scrollY]="isCompleted() && !isShuttleTrip">
 
   <!-- Full-screen boarding-code prompt (private + shuttle) — pops when a code arrives -->
   <app-boarding-code-prompt [code]="boardingPromptCode"></app-boarding-code-prompt>
@@ -8,7 +8,7 @@
     <ion-spinner name="crescent"></ion-spinner>
   </div>
 
-  <div class="trip-layout" *ngIf="!loading">
+  <div class="trip-layout" [class.private-complete]="isCompleted() && !isShuttleTrip" *ngIf="!loading">
 
     <!-- ============ Full-screen map ============ -->
     <div class="trip-map-wrap">
@@ -121,7 +121,7 @@
         </p>
 
         <!-- Coupon -->
-        <div class="info-card coupon-card" *ngIf="isCompleted() || canPayNow">
+        <div class="info-card coupon-card" *ngIf="canPayNow">
           <span class="card-label">Have a coupon?</span>
           <div class="coupon-row">
             <ion-icon name="gift-outline" class="coupon-icon" aria-hidden="true"></ion-icon>
@@ -150,7 +150,7 @@
 
         <div class="pay-bar" *ngIf="canPayNow">
           <div class="pay-bar-info">
-            <span class="pay-bar-label">{{ isPrepaying ? 'Pay to confirm' : 'Total payable' }}</span>
+            <span class="pay-bar-label">{{ isPrepaying ? 'Pay to confirm' : 'Remaining balance' }}</span>
             <span class="pay-bar-amount">₹{{ payableAmount }}</span>
           </div>
           <button class="pay-bar-btn dc-press" (click)="pay()">
