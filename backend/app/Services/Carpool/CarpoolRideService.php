@@ -78,8 +78,8 @@ class CarpoolRideService
     public function checkCode(User $user, CarpoolRequest $request, string $code): array
     {
         $this->ownedByDriver($user, $request);
-        $max = (int) config('carpool.code_max_attempts', 3);
-        $lockMin = (int) config('carpool.code_lock_minutes', 5);
+        $max = \App\Models\Carpool\CarpoolSetting::number('code_max_attempts');
+        $lockMin = \App\Models\Carpool\CarpoolSetting::number('code_lock_minutes');
 
         return DB::transaction(function () use ($request, $code, $max, $lockMin) {
             $r = CarpoolRequest::query()->lockForUpdate()->findOrFail($request->id);

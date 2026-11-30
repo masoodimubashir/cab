@@ -83,7 +83,7 @@ class CarpoolPresenter
         $count = (int) ($row->n ?? 0);
 
         // Shown only once there are enough ratings to mean something.
-        $enough = $count >= (int) config('carpool.rating_min_count', 3);
+        $enough = $count >= \App\Models\Carpool\CarpoolSetting::number('rating_min_count');
 
         return ['avg' => $enough ? round((float) $row->a, 1) : null, 'count' => $count];
     }

@@ -46,6 +46,10 @@ class CarpoolChatService
         );
         $this->addMember($c, (int) $l->driver->user_id, 'driver');
         $this->addMember($c, (int) $r->rider_id, 'rider');
+        // W25: the request itself is the first message, sent by the rider (the driver can answer it there).
+        if ($c->wasRecentlyCreated) {
+            $this->store($c, (int) $r->rider_id, 'join_request', 'Request to join', ['request_id' => $r->id], 'ok', null);
+        }
     }
 
     /** The group chat is created on the first Accept; riders are added as they're accepted (A4). */
@@ -80,19 +84,38 @@ class CarpoolChatService
     public function inbox(User $user, int $gonePage = 1): array
     {
         $members = CarpoolConversationMember::query()->where('user_id', $user->id)->whereNull('left_at')
-            ->with(['conversation.listing.driver.user', 'conversation.request.rider'])->get();
+            ->with(['conversation.listing.driver.user', 'conversation.listing.vehicle', 'conversation.request.rider', 'conversation.members.user'])->get();
 
-        $rows = $members->map(function (CarpoolConversationMember $m) use ($user) {
+        // Audit 2026-11-30: unread counts and last messages for every chat in two queries, not two per chat.
+        $ids = $members->pluck('conversation_id')->all();
+        $unreadBy = $ids ? CarpoolMessage::query()
+            ->join('carpool_conversation_members as cm', function ($j) use ($user) {
+                $j->on('cm.conversation_id', '=', 'carpool_messages.conversation_id')->where('cm.user_id', '=', $user->id)->whereNull('cm.left_at');
+            })
+            ->whereIn('carpool_messages.conversation_id', $ids)
+            ->whereColumn('carpool_messages.id', '>', 'cm.last_read_message_id')
+            ->whereNotIn('carpool_messages.type', ['system', 'join_request'])
+            ->where('carpool_messages.sender_id', '!=', $user->id)
+            ->groupBy('carpool_messages.conversation_id')
+            ->selectRaw('carpool_messages.conversation_id as cid, count(*) as n')
+            ->pluck('n', 'cid') : collect();
+        $lastIds = $ids ? CarpoolMessage::query()->whereIn('conversation_id', $ids)->groupBy('conversation_id')
+            ->selectRaw('max(id) as id')->pluck('id')->all() : [];
+        $lastBy = $lastIds ? CarpoolMessage::query()->with('sender')->whereIn('id', $lastIds)->get()->keyBy('conversation_id') : collect();
+        $blocked = CarpoolAccess::blocked($user);
+
+        $rows = $members->map(function (CarpoolConversationMember $m) use ($user, $unreadBy, $lastBy, $blocked) {
             $c = $m->conversation;
-            $unread = CarpoolMessage::query()->where('conversation_id', $c->id)->where('id', '>', $m->last_read_message_id)
-                ->where('type', '!=', 'system')->where('sender_id', '!=', $user->id)->count();
-            $last = CarpoolMessage::query()->where('conversation_id', $c->id)->orderByDesc('id')->first();
+            $hidden = $this->messagesHidden($c);
+            $unread = $hidden ? 0 : (int) ($unreadBy[$c->id] ?? 0);
+            $last = $hidden ? null : ($lastBy[$c->id] ?? null);
+            $last?->setRelation('conversation', $c);
 
             return [
                 'conversation' => $this->conversation($c, $user),
                 'unread' => $unread,
                 'last' => $last ? $this->message($last, $user) : null,
-                'writable' => $this->writable($c, $user),
+                'writable' => $this->writable($c, $user, $blocked),
                 'sort' => $c->last_message_at?->timestamp ?? $c->created_at->timestamp,
             ];
         });
@@ -126,11 +149,11 @@ class CarpoolChatService
             ->map(fn (CarpoolListing $l) => ['listing' => $this->present->listingSummary($l), 'unread' => 0, 'conversations' => [], 'chats_deleted' => true]);
         if ($gonePage > 1) {
             // Page two and on bring only the older trips whose chats are gone.
-            return ['active' => [], 'past' => $gone->sortByDesc(fn ($b) => $b['listing']['departs_at'])->values()->all(), 'past_more' => $goneMore, 'unread' => 0, 'retention_days' => $this->retentionDays()];
+            return ['active' => [], 'past' => $gone->sortByDesc(fn ($b) => $b['listing']['departs_at'])->values()->all(), 'past_more' => $goneMore, 'unread' => 0, 'retention_days' => $this->retentionDays(), 'visible_days' => $this->visibleDays()];
         }
         $past = $past->concat($gone)->sortByDesc(fn ($b) => $b['listing']['departs_at'])->values();
 
-        return ['active' => $active->all(), 'past' => $past->all(), 'past_more' => $goneMore, 'unread' => (int) $active->sum('unread'), 'retention_days' => $this->retentionDays()];
+        return ['active' => $active->all(), 'past' => $past->all(), 'past_more' => $goneMore, 'unread' => (int) $active->sum('unread'), 'retention_days' => $this->retentionDays(), 'visible_days' => $this->visibleDays()];
     }
 
     /** Unread messages in live carpools, for the badges. One query, so the apps can ask often. */
@@ -143,7 +166,8 @@ class CarpoolChatService
             ->where('m.user_id', $user->id)->whereNull('m.left_at')
             ->whereIn('l.status', CarpoolListing::LIVE)
             ->whereColumn('carpool_messages.id', '>', 'm.last_read_message_id')
-            ->where('carpool_messages.type', '!=', 'system')
+            // W25: the join request message is not unread chat; the request has its own badge.
+            ->whereNotIn('carpool_messages.type', ['system', 'join_request'])
             ->where('carpool_messages.sender_id', '!=', $user->id)
             ->count();
     }
@@ -153,7 +177,9 @@ class CarpoolChatService
     {
         $member = $this->memberOf($user, $c);
         $size = max(1, (int) config('carpool.thread_page_size', 100));
-        $messages = CarpoolMessage::query()->where('conversation_id', $c->id)->where('id', '>', $afterId)
+        // Client item 3: past the visible days the chat stays listed but its messages are not sent (admin still has them).
+        $hidden = $this->messagesHidden($c);
+        $messages = $hidden ? collect() : CarpoolMessage::query()->where('conversation_id', $c->id)->where('id', '>', $afterId)
             ->when($beforeId > 0, fn ($q) => $q->where('id', '<', $beforeId))
             ->orderByDesc('id')->limit($size)->get()->reverse()->values();
         // Are there older messages than the oldest one returned? (S12: the app offers "earlier messages".)
@@ -170,9 +196,11 @@ class CarpoolChatService
             // The saved route, thinned, for the mini map on pickup cards (mockups 14, 7).
             'route' => $this->thinRoute($c->listing?->route_polyline ?? [], 60),
             'retention_days' => $this->retentionDays(),
-            'message_max_chars' => (int) config('carpool.message_max_chars', 1000),
+            'visible_days' => $this->visibleDays(),
+            'messages_hidden' => $hidden,
+            'message_max_chars' => \App\Models\Carpool\CarpoolSetting::number('message_max_chars'),
             // Where every pickup card stands now, so cards already on screen update (a poll only brings newer messages).
-            'proposal_states' => CarpoolPickupProposal::query()
+            'proposal_states' => $hidden ? [] : CarpoolPickupProposal::query()
                 ->whereIn('message_id', CarpoolMessage::query()->where('conversation_id', $c->id)->where('type', 'pickup_request')->select('id'))
                 ->pluck('status', 'id')->all(),
         ];
@@ -197,12 +225,12 @@ class CarpoolChatService
         if ($body === '') {
             $this->fail('Type a message first.');
         }
-        $max = (int) config('carpool.message_max_chars', 1000);
+        $max = \App\Models\Carpool\CarpoolSetting::number('message_max_chars');
         if (mb_strlen($body) > $max) {
             $this->fail('Messages can be up to ' . number_format($max) . ' characters.');
         }
         $key = 'carpool-chat:' . $user->id;
-        if (RateLimiter::tooManyAttempts($key, (int) config('carpool.messages_per_minute', 20))) {
+        if (RateLimiter::tooManyAttempts($key, \App\Models\Carpool\CarpoolSetting::number('messages_per_minute'))) {
             $this->fail('You are sending messages too fast. Wait a moment.');
         }
         RateLimiter::hit($key, 60);
@@ -241,7 +269,7 @@ class CarpoolChatService
             $this->fail('The ride has started, so the pickup can no longer change.');
         }
         $geo = RouteGeometry::of($l->route_polyline ?? []);
-        $hit = $geo->nearest((float) $point['lat'], (float) $point['lng'], (float) config('carpool.pickup_max_distance_m', 300));
+        $hit = $geo->nearest((float) $point['lat'], (float) $point['lng'], (float) \App\Models\Carpool\CarpoolSetting::number('pickup_max_distance_m'));
         if (! $hit) {
             $this->fail("Pick a spot on the driver's route.", 'pickup');
         }
@@ -357,6 +385,9 @@ class CarpoolChatService
         if (! empty($data['message_id'])) {
             $msg = CarpoolMessage::query()->with('conversation')->findOrFail($data['message_id']);
             $this->memberOf($reporter, $msg->conversation);
+            if ($this->messagesHidden($msg->conversation)) {
+                $this->fail('This chat is no longer available.');
+            }
             if ($msg->type === 'system' || ! $msg->sender_id) {
                 $this->fail("System messages can't be reported.");
             }
@@ -404,6 +435,18 @@ class CarpoolChatService
         return max(1, (int) CarpoolSetting::current()->chat_retention_days);
     }
 
+    /** Client item 3: days riders and drivers see a finished chat's messages (admin setting, never above retention). */
+    public function visibleDays(): int
+    {
+        return max(1, min($this->retentionDays(), CarpoolSetting::number('chat_visible_days')));
+    }
+
+    /** True once a finished chat is past the visible days: listed, but its messages are no longer shown. */
+    public function messagesHidden(CarpoolConversation $c): bool
+    {
+        return $c->ended_at !== null && $c->ended_at->lt(now()->subDays($this->visibleDays()));
+    }
+
     /**
      * Evenly thinned copy of the route line.
      *
@@ -424,9 +467,9 @@ class CarpoolChatService
         return $out;
     }
 
-    public function writable(CarpoolConversation $c, User $user): bool
+    public function writable(CarpoolConversation $c, User $user, ?bool $blocked = null): bool
     {
-        if (CarpoolAccess::blocked($user) || $c->ended_at) {
+        if (($blocked ?? CarpoolAccess::blocked($user)) || $c->ended_at) {
             return false;
         }
         $l = $c->listing;
@@ -436,7 +479,9 @@ class CarpoolChatService
         if ($c->kind === CarpoolConversation::DIRECT && ! ($c->request?->isActive())) {
             return false;
         }
-        $m = CarpoolConversationMember::query()->where('conversation_id', $c->id)->where('user_id', $user->id)->first();
+        $m = $c->relationLoaded('members')
+            ? $c->members->firstWhere('user_id', $user->id)
+            : CarpoolConversationMember::query()->where('conversation_id', $c->id)->where('user_id', $user->id)->first();
 
         return (bool) $m && ! $m->left_at;
     }
@@ -570,10 +615,27 @@ class CarpoolChatService
             ] : null;
         }
 
+        // W25: the join request as the first message of the private chat: where the rider wants pickup and drop.
+        $join = null;
+        if ($m->type === 'join_request' && ! empty($m->meta['request_id'])) {
+            $r = CarpoolRequest::query()->find($m->meta['request_id']);
+            $isDriver = $viewer && (int) $m->conversation?->listing?->driver?->user_id === (int) $viewer->id;
+            $join = $r ? [
+                'request_id' => $r->id,
+                'status' => $r->status,
+                'seats' => $r->seats,
+                'total' => $r->total(),
+                'pickup' => ['lat' => $r->pickup_lat, 'lng' => $r->pickup_lng, 'name' => $r->pickup_name],
+                'drop' => ['lat' => $r->drop_lat, 'lng' => $r->drop_lng, 'name' => $r->drop_name],
+                'can_answer' => $isDriver && $r->status === CarpoolRequest::STATUS_PENDING,
+            ] : null;
+        }
+
         return [
             'id' => $m->id,
             'conversation_id' => $m->conversation_id,
             'type' => $m->type,
+            'join' => $join,
             'body' => $removed ? 'This message was removed by Dream Cabs'
                 : (($m->type === 'system' && $viewer && ! empty($m->meta['joined_user_id']) && (int) $m->meta['joined_user_id'] === (int) $viewer->id) ? 'You joined the carpool' : $m->body),
             'removed' => $removed,
@@ -617,17 +679,21 @@ class CarpoolChatService
             'car_label' => $this->present->car($l->vehicle)['label'] ?? null,
             'trip' => $c->kind !== CarpoolConversation::GROUP && $c->request ? $this->present->chatTrip($c->request, $l) : null,
             'listing' => $this->present->listingSummary($l),
-            'members' => CarpoolConversationMember::query()->where('conversation_id', $c->id)->whereNull('left_at')->count(),
+            'members' => $c->relationLoaded('members') ? $c->members->whereNull('left_at')->count()
+                : CarpoolConversationMember::query()->where('conversation_id', $c->id)->whereNull('left_at')->count(),
             'member_names' => $c->kind === CarpoolConversation::GROUP ? $this->memberNames($c, $viewer) : null,
+            'messages_hidden' => $this->messagesHidden($c),
         ];
     }
 
     /** First names of everyone still in a group chat, the driver first and "You" last (the chat header). */
     private function memberNames(CarpoolConversation $c, User $viewer): array
     {
-        $ids = CarpoolConversationMember::query()->where('conversation_id', $c->id)->whereNull('left_at')->pluck('user_id');
         $driverId = (int) $c->listing->driver?->user_id;
-        $names = User::query()->whereIn('id', $ids)->orderBy('id')->get()
+        $people = $c->relationLoaded('members')
+            ? $c->members->whereNull('left_at')->pluck('user')->filter()->sortBy('id')->values()
+            : User::query()->whereIn('id', CarpoolConversationMember::query()->where('conversation_id', $c->id)->whereNull('left_at')->pluck('user_id'))->orderBy('id')->get();
+        $names = $people
             ->reject(fn (User $u) => (int) $u->id === (int) $viewer->id)
             ->sortBy(fn (User $u) => (int) $u->id === $driverId ? 0 : 1)
             ->map(fn (User $u) => $this->present->firstName($this->present->name($u, 'Member')))

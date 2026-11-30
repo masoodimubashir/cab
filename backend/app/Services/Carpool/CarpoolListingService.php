@@ -179,7 +179,7 @@ class CarpoolListingService
         $listing->changed_kind = 'time';
         $listing->changed_from_at = $listing->departs_at->copy();
         $listing->changed_at = now();
-        $listing->departs_at = $listing->departs_at->copy()->addMinutes((int) config('carpool.delay_minutes', 10));
+        $listing->departs_at = $listing->departs_at->copy()->addMinutes(\App\Models\Carpool\CarpoolSetting::number('delay_minutes'));
         $listing->save();
         $this->requests->listingChanged($listing);
 

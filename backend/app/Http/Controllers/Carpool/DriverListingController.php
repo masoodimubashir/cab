@@ -136,7 +136,7 @@ class DriverListingController extends Controller
     private function rules(bool $publish): array
     {
         $req = $publish ? 'required' : 'sometimes';
-        $seatsMax = (int) config('carpool.seats_max', 6);
+        $seatsMax = \App\Models\Carpool\CarpoolSetting::number('seats_max');
         // No business cap on the price (not ours to set). Only the database column's own limit.
         $priceMax = 4294967295;
         $rules = [

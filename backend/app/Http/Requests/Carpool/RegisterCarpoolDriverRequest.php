@@ -45,7 +45,7 @@ class RegisterCarpoolDriverRequest extends FormRequest
             'model' => ['required', 'string', 'max:60'],
             'colour' => ['required', 'string', 'max:40'],
             'plate' => ['required', 'string', 'max:20', 'regex:' . self::PLATE_PATTERN],
-            'seats' => ['required', 'integer', 'min:' . config('carpool.seats_min'), 'max:' . config('carpool.seats_max')],
+            'seats' => ['required', 'integer', 'min:' . config('carpool.seats_min'), 'max:' . \App\Models\Carpool\CarpoolSetting::number('seats_max')],
             // Front of the car with the plate visible is required; interior is optional.
             'front_photo' => [$hasFrontPhoto ? 'nullable' : 'required', 'image', 'max:' . (int) config('carpool.car_photo_max_kb', 6144)],
             'interior_photo' => ['nullable', 'image', 'max:' . (int) config('carpool.car_photo_max_kb', 6144)],

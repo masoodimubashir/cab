@@ -35,11 +35,13 @@ class ConfigController extends Controller
             'plan_grace_days' => CarpoolSetting::number('plan_grace_days'),
             // 0 = an unstarted carpool is cancelled at the end of its departure day, 1 = at the end of the next day.
             'missed_departure_days' => CarpoolSetting::missedDepartureDays(),
-            'seats_max' => (int) config('carpool.seats_max'),
+            'seats_max' => CarpoolSetting::number('seats_max'),
             // How far the driver's "delay" button moves the departure (the button label shows it).
-            'delay_minutes' => max(1, (int) config('carpool.delay_minutes')),
-            'message_max_chars' => (int) config('carpool.message_max_chars'),
+            'delay_minutes' => max(1, CarpoolSetting::number('delay_minutes')),
+            'message_max_chars' => CarpoolSetting::number('message_max_chars'),
             'chat_retention_days' => max(1, (int) $settings->chat_retention_days),
+            // Client item 3: how long riders and drivers see a finished chat's messages.
+            'chat_visible_days' => max(1, CarpoolSetting::number('chat_visible_days')),
             'timezone' => (string) config('carpool.timezone'),
             // The reasons offered when reporting (admin-editable, S9); apps keep their built-in list if this is missing.
             'report_reasons' => \App\Models\Carpool\CarpoolReportReason::forApps(),

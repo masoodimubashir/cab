@@ -134,6 +134,33 @@ class CarpoolChatTest extends TestCase
             ->assertJsonCount(2, 'active.0.conversations');
     }
 
+    /** W25: the request is the first message of the private chat; only the driver can answer it there. */
+    public function test_the_join_request_is_the_first_message_of_the_private_chat(): void
+    {
+        $l = $this->listing();
+        $rider = $this->rider('9990005130');
+        $id = $this->join($rider, $l);
+        $direct = CarpoolConversation::query()->where('request_id', $id)->firstOrFail()->id;
+
+        $this->getJson("/api/carpool/chats/{$direct}")->assertOk()
+            ->assertJsonCount(1, 'messages')
+            ->assertJsonPath('messages.0.type', 'join_request')
+            ->assertJsonPath('messages.0.mine', true)
+            ->assertJsonPath('messages.0.join.request_id', $id)
+            ->assertJsonPath('messages.0.join.status', 'pending')
+            ->assertJsonPath('messages.0.join.seats', 2)
+            ->assertJsonPath('messages.0.join.pickup.name', 'Rajbagh')
+            ->assertJsonPath('messages.0.join.can_answer', false);
+
+        $this->asDriver();
+        $this->getJson("/api/carpool/chats/{$direct}")->assertJsonPath('messages.0.join.can_answer', true);
+        $this->postJson("/api/carpool/driver/join-requests/{$id}/accept")->assertOk();
+        $this->getJson("/api/carpool/chats/{$direct}")
+            ->assertJsonCount(1, 'messages', )
+            ->assertJsonPath('messages.0.join.status', 'accepted')
+            ->assertJsonPath('messages.0.join.can_answer', false);
+    }
+
     public function test_messages_flow_with_unread_counts_and_read_markers(): void
     {
         $l = $this->listing();
@@ -144,9 +171,12 @@ class CarpoolChatTest extends TestCase
         $this->postJson("/api/carpool/chats/{$direct}/messages", ['body' => 'Hello driver'])->assertCreated()
             ->assertJsonPath('data.mine', true);
         $this->asDriver();
+        // The join request (W25) is the first message but not unread chat (the request has its own badge).
         $this->getJson('/api/carpool/chats/unread')->assertJsonPath('count', 1);
-        $this->getJson("/api/carpool/chats/{$direct}")->assertOk()->assertJsonPath('messages.0.body', 'Hello driver')
-            ->assertJsonPath('messages.0.mine', false);
+        $m = $this->getJson("/api/carpool/chats/{$direct}")->assertOk()->json('messages');
+        $this->assertSame('join_request', $m[0]['type']);
+        $this->assertSame('Hello driver', end($m)['body']);
+        $this->assertFalse(end($m)['mine']);
         $this->postJson("/api/carpool/chats/{$direct}/read")->assertOk();
         $this->getJson('/api/carpool/chats/unread')->assertJsonPath('count', 0);
     }
@@ -229,7 +259,7 @@ class CarpoolChatTest extends TestCase
         $this->postJson("/api/carpool/chats/{$direct}/pickup", ['lat' => 34.3, 'lng' => 74.1, 'name' => 'Off route'])->assertStatus(422);
         $counter = $this->postJson("/api/carpool/chats/{$direct}/pickup", ['lat' => 34.0810, 'lng' => 74.7830, 'name' => 'Driver spot'])
             ->assertCreated()->assertJsonPath('data.proposal.proposed_by', 'driver')->json('data');
-        $this->getJson("/api/carpool/chats/{$direct}")->assertJsonPath('messages.0.proposal.status', 'replaced')
+        $this->getJson("/api/carpool/chats/{$direct}")->assertJsonPath('messages.1.proposal.status', 'replaced')
             ->assertJsonPath('proposal_states.' . $first['proposal']['id'], 'replaced')
             ->assertJsonPath('proposal_states.' . $counter['proposal']['id'], 'pending');
 
@@ -253,7 +283,7 @@ class CarpoolChatTest extends TestCase
             ->assertJsonPath('last_read_message_id', 0)->assertJsonPath('retention_days', 1)->json();
         $this->assertCount(21, $t['route']);
         $this->postJson("/api/carpool/chats/{$direct}/read")->assertOk();
-        $this->getJson("/api/carpool/chats/{$direct}")->assertJsonPath('last_read_message_id', $t['messages'][0]['id']);
+        $this->getJson("/api/carpool/chats/{$direct}")->assertJsonPath('last_read_message_id', end($t['messages'])['id']);
         CarpoolSetting::current()->update(['chat_retention_days' => 3]);
         \Illuminate\Support\Facades\Cache::flush();
         $this->getJson("/api/carpool/chats/{$direct}")->assertJsonPath('retention_days', 3);

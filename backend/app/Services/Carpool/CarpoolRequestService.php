@@ -24,7 +24,7 @@ class CarpoolRequestService
     /** A ride shorter than this along the route isn't worth matching: shortest ride in metres (config carpool.min_ride_m, default 300). */
     public static function minRideM(): float
     {
-        return (float) config('carpool.min_ride_m', RouteGeometry::FALLBACK_MIN_RIDE_M);
+        return (float) \App\Models\Carpool\CarpoolSetting::number('min_ride_m');
     }
 
     public function __construct(
@@ -47,8 +47,10 @@ class CarpoolRequestService
         if ($reason = CarpoolAccess::reason($rider)) {
             $this->fail($reason);
         }
-        if (! $rider->avatar_path) {
-            $this->fail('Add a profile photo first. Drivers check it at pickup.', 'photo');
+        // Client item 2: the photo is optional. A rider without one is asked once (the app shows the photo sheet
+        // with Skip); after that the request goes through without it. The rider's code confirms them at pickup.
+        if (! $rider->avatar_path && \App\Models\Carpool\CarpoolRider::askForPhotoOnce($rider->id)) {
+            $this->fail('Add a profile photo? Drivers can see it at pickup. You can skip this.', 'photo');
         }
         if ((int) $listing->driver?->user_id === (int) $rider->id) {
             $this->fail("You can't join your own carpool.");
@@ -60,7 +62,7 @@ class CarpoolRequestService
         }
 
         $geo = RouteGeometry::of($listing->route_polyline ?? []);
-        $max = (float) config('carpool.pickup_max_distance_m', 300);
+        $max = (float) \App\Models\Carpool\CarpoolSetting::number('pickup_max_distance_m');
         $pickup = $geo->nearest((float) $data['pickup']['lat'], (float) $data['pickup']['lng'], $max);
         if (! $pickup) {
             $this->fail("Pick a pickup on the driver's route.", 'pickup');

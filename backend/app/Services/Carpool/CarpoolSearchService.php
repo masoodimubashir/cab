@@ -201,6 +201,91 @@ class CarpoolSearchService
         return array_slice($list, 0, 2);
     }
 
+    /**
+     * Client item 1: suggested carpools on the rider's Home. First the carpools leaving within the admin's
+     * suggest_hours whose route passes within suggest_radius_m of the rider, nearest first ("near"). If there are
+     * none, the soonest carpools in the rider's city ("city"). At most suggest_max. Only carpools the rider could
+     * still ask to join: not started, requests on, a seat free, not their own, and not already asked.
+     *
+     * @return array{kind: 'near'|'city'|null, results: list<array<string, mixed>>, radius_m: int, hours: int}
+     */
+    public function suggest(User $rider, float $lat, float $lng, ?int $cityId): array
+    {
+        $radius = CarpoolSetting::number('suggest_radius_m');
+        $hours = CarpoolSetting::number('suggest_hours');
+        $max = CarpoolSetting::number('suggest_max');
+        $empty = ['kind' => null, 'results' => [], 'radius_m' => $radius, 'hours' => $hours];
+        if (! CarpoolSwitch::enabled()) {
+            return $empty;
+        }
+
+        $own = Driver::query()->where('user_id', $rider->id)->pluck('id');
+        $asked = CarpoolRequest::query()->where('rider_id', $rider->id)->whereIn('status', CarpoolRequest::ACTIVE)->pluck('listing_id');
+        $base = fn () => CarpoolListing::query()
+            ->with(['driver.user', 'vehicle'])
+            ->where('status', CarpoolListing::STATUS_PUBLISHED)
+            ->where('accepting_requests', true)
+            ->whereBetween('departs_at', [now(), now()->addHours($hours)])
+            ->whereHas('driver', fn (Builder $d) => $d->where('approval_status', 'approved')->whereNull('deactivated_at')
+                ->whereHas('user', fn (Builder $u) => $u->where('is_suspended', false)->whereNull('carpool_banned_at')))
+            ->when($own->isNotEmpty(), fn (Builder $b) => $b->whereNotIn('driver_id', $own))
+            ->when($asked->isNotEmpty(), fn (Builder $b) => $b->whereNotIn('id', $asked));
+        $cap = max(1, (int) config('carpool.search_max_candidates', 300));
+        $minRide = CarpoolRequestService::minRideM();
+
+        // Route passes near the rider.
+        $dLat = $radius / 111320.0;
+        $dLng = $radius / (111320.0 * max(0.2, cos(deg2rad($lat))));
+        $near = [];
+        $rows = $base()->where('min_lat', '<=', $lat + $dLat)->where('max_lat', '>=', $lat - $dLat)
+            ->where('min_lng', '<=', $lng + $dLng)->where('max_lng', '>=', $lng - $dLng)
+            ->orderBy('departs_at')->limit($cap)->get();
+        foreach ($rows as $l) {
+            if ($l->seatsFree() <= 0) {
+                continue;
+            }
+            $geo = RouteGeometry::of($l->route_polyline ?? []);
+            $p = $geo->nearest($lat, $lng, (float) $radius);
+            // The rider must be able to get on with room for the shortest ride before the end.
+            if (! $p || $p['along_m'] > $geo->length() - $minRide) {
+                continue;
+            }
+            $near[] = $this->suggestion($l, (int) round($p['distance_m']));
+        }
+        if ($near) {
+            usort($near, fn ($a, $b) => [$a['distance_m'], $a['departs_at']] <=> [$b['distance_m'], $b['departs_at']]);
+
+            return ['kind' => 'near', 'results' => array_slice($near, 0, $max)] + $empty;
+        }
+
+        // Nothing near: the soonest in the rider's city.
+        if (! $cityId) {
+            return $empty;
+        }
+        $city = $base()->where('city_id', $cityId)->orderBy('departs_at')->limit($cap)->get()
+            ->filter(fn (CarpoolListing $l) => $l->seatsFree() > 0)
+            ->take($max)->map(fn (CarpoolListing $l) => $this->suggestion($l, null))->values()->all();
+
+        return ['kind' => $city ? 'city' : null, 'results' => $city] + $empty;
+    }
+
+    /** @return array<string, mixed> one suggested carpool, as the Home card shows it */
+    private function suggestion(CarpoolListing $l, ?int $distanceM): array
+    {
+        return [
+            'id' => $l->id,
+            'departs_at' => $l->departs_at->toIso8601String(),
+            'day' => CarpoolClock::daysFromToday($l->departs_at),
+            'start' => ['name' => $l->start_name],
+            'end' => ['name' => $l->end_name],
+            'price_per_seat' => $l->price_per_seat,
+            'is_free' => $l->is_free,
+            'seats_free' => $l->seatsFree(),
+            'driver' => $this->present->driver($l),
+            'distance_m' => $distanceM,
+        ];
+    }
+
     /** A carpool not started whose whole planned trip is already in the past. */
     private function alreadyOver(CarpoolListing $l): bool
     {

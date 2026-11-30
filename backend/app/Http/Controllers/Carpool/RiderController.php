@@ -29,7 +29,7 @@ class RiderController extends Controller
 
     public function search(Request $request): JsonResponse
     {
-        $seatsMax = (int) config('carpool.seats_max', 6);
+        $seatsMax = \App\Models\Carpool\CarpoolSetting::number('seats_max');
         $q = $request->validate($this->pointRules(true) + [
             'date' => ['required', 'date_format:Y-m-d'],
             'seats' => ['required', 'integer', 'min:1', "max:{$seatsMax}"],
@@ -42,13 +42,25 @@ class RiderController extends Controller
         ]));
     }
 
+    /** Client item 1: suggested carpools for the rider's Home, from where the rider is now (CarpoolSearchService::suggest). */
+    public function suggestions(Request $request): JsonResponse
+    {
+        $q = $request->validate([
+            'lat' => ['required', 'numeric', 'between:-90,90'],
+            'lng' => ['required', 'numeric', 'between:-180,180'],
+            'city_id' => ['nullable', 'integer'],
+        ]);
+
+        return response()->json($this->search->suggest($request->user(), (float) $q['lat'], (float) $q['lng'], isset($q['city_id']) ? (int) $q['city_id'] : null));
+    }
+
     /**
      * The carpool page (customer 4, 4b, 8b to 8k). With the search places it
      * also suggests the closest pickup and drop on the route.
      */
     public function show(Request $request, CarpoolListing $listing): JsonResponse
     {
-        $q = $request->validate($this->pointRules(false) + ['seats' => ['nullable', 'integer', 'min:1', 'max:' . (int) config('carpool.seats_max', 6)]]);
+        $q = $request->validate($this->pointRules(false) + ['seats' => ['nullable', 'integer', 'min:1', 'max:' . \App\Models\Carpool\CarpoolSetting::number('seats_max')]]);
         $user = $request->user();
         $listing->loadMissing(['driver.user', 'vehicle']);
         $mine = CarpoolRequest::query()->where('listing_id', $listing->id)->where('rider_id', $user->id)
@@ -111,7 +123,7 @@ class RiderController extends Controller
             'cancel_note' => $listing->cancel_note,
             'started_at' => $listing->started_at?->toIso8601String(),
             'completed_at' => $listing->completed_at?->toIso8601String(),
-            'changed' => $listing->changed_kind && $listing->changed_at?->gt(now()->subHours((int) config('carpool.changed_notice_hours', 24))) ? [
+            'changed' => $listing->changed_kind && $listing->changed_at?->gt(now()->subHours(\App\Models\Carpool\CarpoolSetting::number('changed_notice_hours'))) ? [
                 'kind' => $listing->changed_kind,
                 'was_at' => $listing->changed_from_at?->toIso8601String(),
             ] : null,
@@ -131,7 +143,7 @@ class RiderController extends Controller
 
     public function join(Request $request, CarpoolListing $listing): JsonResponse
     {
-        $seatsMax = (int) config('carpool.seats_max', 6);
+        $seatsMax = \App\Models\Carpool\CarpoolSetting::number('seats_max');
         $rules = ['seats' => ['required', 'integer', 'min:1', "max:{$seatsMax}"], 'confirm_overlap' => ['nullable', 'boolean']];
         foreach (['pickup', 'drop'] as $p) {
             $rules[$p] = ['required', 'array'];

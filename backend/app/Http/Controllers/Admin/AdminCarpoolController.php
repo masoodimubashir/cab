@@ -470,12 +470,23 @@ class AdminCarpoolController
                     $s->{$key} = $data[$key];
                 }
             }
+            // Client item 3: people can't see messages longer than they are kept.
+            $visible = $s->chat_visible_days ?? CarpoolSetting::startingValue('chat_visible_days');
+            if ($visible > (int) $s->chat_retention_days) {
+                return 'visible';
+            }
             $changed = array_keys($s->getDirty());
             $s->save(); // saves nothing, and keeps updated_at, when no value actually changed
 
             return ['before' => array_intersect_key($before, array_flip($changed)), 'after' => array_intersect_key($s->getAttributes(), array_flip($changed))];
         });
 
+        if ($diff === 'visible') {
+            return response()->json([
+                'message' => 'Messages visible for cannot be longer than Chat retention.',
+                'errors' => ['chat_visible_days' => ['Enter no more days than Chat retention.']],
+            ], 422);
+        }
         if ($diff === null) {
             return response()->json([
                 'message' => 'Settings were changed by someone else. Reload the page to see the current values.',
@@ -512,7 +523,10 @@ class AdminCarpoolController
             'no_show_wait_minutes' => CarpoolSetting::number('no_show_wait_minutes'),
             'arrival_radius_m' => CarpoolSetting::number('arrival_radius_m'),
             'position_retention_days' => CarpoolSetting::number('position_retention_days'),
-            'limits' => CarpoolSetting::LIMITS,
+            ...array_combine(CarpoolSetting::EDITABLE, array_map(fn ($k) => CarpoolSetting::number($k), CarpoolSetting::EDITABLE)),
+            // A limit without a written default shows the starting value from config/carpool.php (CL-098).
+            'limits' => collect(CarpoolSetting::LIMITS)
+                ->map(fn ($l, $k) => $l['default'] === null ? array_merge($l, ['default' => CarpoolSetting::startingValue($k)]) : $l)->all(),
             'upcoming_carpools' => CarpoolListing::query()->where('status', CarpoolListing::STATUS_PUBLISHED)->count(),
             'carpools_on_the_road' => CarpoolListing::query()->where('status', CarpoolListing::STATUS_IN_PROGRESS)->count(),
             'waiting_requests' => CarpoolRequest::query()->where('status', CarpoolRequest::STATUS_PENDING)->count(),

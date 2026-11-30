@@ -29,6 +29,15 @@ class CarpoolSetting extends Model
         'publish_horizon_days', 'start_early_minutes', 'pending_expire_minutes', 'plan_grace_days', 'missed_departure_days',
         'plan_warning_days', 'plan_push_hours', 'report_retention_days', 'document_warning_days',
         'no_show_wait_minutes', 'arrival_radius_m', 'position_retention_days',
+        // CL-098: client items 1 and 3, and rules that used to be fixed in config/carpool.php.
+        ...self::EDITABLE,
+    ];
+
+    /** CL-098 columns: nullable, read through number(), which falls back to config while a column is empty. */
+    public const EDITABLE = [
+        'chat_visible_days', 'suggest_radius_m', 'suggest_hours', 'suggest_max',
+        'pickup_max_distance_m', 'min_ride_m', 'seats_max', 'delay_minutes', 'code_max_attempts', 'code_lock_minutes',
+        'message_max_chars', 'messages_per_minute', 'rating_min_count', 'changed_notice_hours',
     ];
 
     /**
@@ -59,6 +68,24 @@ class CarpoolSetting extends Model
         'no_show_wait_minutes' => ['min' => 1, 'max' => 30, 'default' => 5, 'unit' => 'minutes', 'nullable' => false],
         'arrival_radius_m' => ['min' => 30, 'max' => 500, 'default' => 100, 'unit' => 'metres', 'nullable' => false],
         'position_retention_days' => ['min' => 1, 'max' => 30, 'default' => 1, 'unit' => 'days', 'nullable' => false],
+        // CL-098. 'default' => null: the screen shows the config starting value instead (settingsPayload fills it in).
+        // Client item 3: days people see a finished chat's messages (never more than chat_retention_days).
+        'chat_visible_days' => ['min' => 1, 'max' => 30, 'default' => null, 'unit' => 'days', 'nullable' => false],
+        // Client item 1: suggested carpools on the rider's Home.
+        'suggest_radius_m' => ['min' => 200, 'max' => 50000, 'default' => null, 'unit' => 'metres', 'nullable' => false],
+        'suggest_hours' => ['min' => 1, 'max' => 168, 'default' => null, 'unit' => 'hours', 'nullable' => false],
+        'suggest_max' => ['min' => 1, 'max' => 20, 'default' => null, 'unit' => 'carpools', 'nullable' => false],
+        // Rules that used to be fixed in config/carpool.php.
+        'pickup_max_distance_m' => ['min' => 50, 'max' => 2000, 'default' => null, 'unit' => 'metres', 'nullable' => false],
+        'min_ride_m' => ['min' => 100, 'max' => 10000, 'default' => null, 'unit' => 'metres', 'nullable' => false],
+        'seats_max' => ['min' => 1, 'max' => 8, 'default' => null, 'unit' => 'seats', 'nullable' => false],
+        'delay_minutes' => ['min' => 1, 'max' => 60, 'default' => null, 'unit' => 'minutes', 'nullable' => false],
+        'code_max_attempts' => ['min' => 1, 'max' => 10, 'default' => null, 'unit' => 'tries', 'nullable' => false],
+        'code_lock_minutes' => ['min' => 1, 'max' => 60, 'default' => null, 'unit' => 'minutes', 'nullable' => false],
+        'message_max_chars' => ['min' => 100, 'max' => 5000, 'default' => null, 'unit' => 'characters', 'nullable' => false],
+        'messages_per_minute' => ['min' => 1, 'max' => 120, 'default' => null, 'unit' => 'messages', 'nullable' => false],
+        'rating_min_count' => ['min' => 1, 'max' => 50, 'default' => null, 'unit' => 'ratings', 'nullable' => false],
+        'changed_notice_hours' => ['min' => 1, 'max' => 168, 'default' => null, 'unit' => 'hours', 'nullable' => false],
     ];
 
     /**
@@ -74,6 +101,7 @@ class CarpoolSetting extends Model
             (int) $this->plan_grace_days, (int) $this->missed_departure_days,
             (int) $this->plan_warning_days, (int) $this->plan_push_hours, (int) $this->report_retention_days, (int) $this->document_warning_days,
             (int) $this->no_show_wait_minutes, (int) $this->arrival_radius_m, (int) $this->position_retention_days,
+            array_map(fn ($k) => $this->getAttribute($k), self::EDITABLE),
         ]));
     }
 
@@ -90,7 +118,27 @@ class CarpoolSetting extends Model
         'no_show_wait_minutes' => 'carpool.no_show_wait_minutes',
         'arrival_radius_m' => 'carpool.arrival_radius_m',
         'position_retention_days' => 'carpool.position_retention_days',
+        'chat_visible_days' => 'carpool.chat_visible_days',
+        'suggest_radius_m' => 'carpool.suggest_radius_m',
+        'suggest_hours' => 'carpool.suggest_hours',
+        'suggest_max' => 'carpool.suggest_max',
+        'pickup_max_distance_m' => 'carpool.pickup_max_distance_m',
+        'min_ride_m' => 'carpool.min_ride_m',
+        'seats_max' => 'carpool.seats_max',
+        'delay_minutes' => 'carpool.delay_minutes',
+        'code_max_attempts' => 'carpool.code_max_attempts',
+        'code_lock_minutes' => 'carpool.code_lock_minutes',
+        'message_max_chars' => 'carpool.message_max_chars',
+        'messages_per_minute' => 'carpool.messages_per_minute',
+        'rating_min_count' => 'carpool.rating_min_count',
+        'changed_notice_hours' => 'carpool.changed_notice_hours',
     ];
+
+    /** The config key holding a setting's starting value (null for settings without one). */
+    public static function startingValue(string $key): ?int
+    {
+        return isset(self::FALLBACKS[$key]) ? (int) config(self::FALLBACKS[$key]) : null;
+    }
 
     protected $casts = [
         'enabled' => 'boolean',
@@ -109,6 +157,20 @@ class CarpoolSetting extends Model
         'no_show_wait_minutes' => 'integer',
         'arrival_radius_m' => 'integer',
         'position_retention_days' => 'integer',
+        'chat_visible_days' => 'integer',
+        'suggest_radius_m' => 'integer',
+        'suggest_hours' => 'integer',
+        'suggest_max' => 'integer',
+        'pickup_max_distance_m' => 'integer',
+        'min_ride_m' => 'integer',
+        'seats_max' => 'integer',
+        'delay_minutes' => 'integer',
+        'code_max_attempts' => 'integer',
+        'code_lock_minutes' => 'integer',
+        'message_max_chars' => 'integer',
+        'messages_per_minute' => 'integer',
+        'rating_min_count' => 'integer',
+        'changed_notice_hours' => 'integer',
     ];
 
     protected static function booted(): void

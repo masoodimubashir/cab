@@ -854,7 +854,7 @@ paths:
     post:
       tags: [Carpool]
       summary: Start a UPI payment for a carpool plan (M2)
-      description: Approved carpool drivers only, plans of their city. The order is bound to this driver and plan for 2 hours.
+      description: Approved carpool drivers only, plans of their city. The order is saved first (`carpool_plan_orders`, price and days copied now), then opened at Razorpay; the app's verify, the Razorpay webhook and the payments:reconcile-pending sweeper all settle it. Refused while a plan is already waiting to start.
       operationId: carpool_plan_order
       requestBody:
         required: true
@@ -865,12 +865,13 @@ paths:
         "200":
           description: "{ order_id, amount_paise, amount, currency, key_id, plan_id, plan_title }"
         "422":
-          description: Not a carpool driver, not approved, or the plan isn't theirs
+          description: Not a carpool driver, not approved, the plan isn't theirs, or a plan is already waiting
+        "429": { description: Too many tries }
   /carpool/plan/upi/verify:
     post:
       tags: [Carpool]
       summary: Confirm the UPI payment and start the plan (M2)
-      description: Checks the signature and the paid amount. A plan bought while one runs is queued to start when it ends; one waiting at a time. Safe to repeat.
+      description: Checks the signature and the paid amount, then settles the saved order. A paid plan always starts, now or when the driver's last plan ends. Safe to repeat, also after the webhook or the sweeper already settled it.
       operationId: carpool_plan_verify
       requestBody:
         required: true
@@ -888,7 +889,8 @@ paths:
         "201":
           description: "{ queued, subscription, message }"
         "422":
-          description: Payment not verified, not complete, or doesn't match the plan
+          description: Payment not verified, not complete yet (the webhook or sweeper finishes it), doesn't match the plan, or already used
+        "404": { description: No such order for this driver }
   /carpool/driver/home:
     get:
       tags: [Carpool]
@@ -1172,6 +1174,80 @@ paths:
       responses:
         "200": { description: OK }
         "422": { description: Carpool is off, or the search is not valid }
+  /carpool/driver/documents:
+    get:
+      tags: [Carpool]
+      summary: The carpool driver's dated documents (S11), each with its last valid day and any renewal waiting for review
+      operationId: carpool_driver_documents
+      responses:
+        "200": { description: OK }
+  /carpool/driver/documents/{document}/renew:
+    post:
+      tags: [Carpool]
+      summary: Send a renewed copy of a dated document (photo plus the new expiry date) for review
+      operationId: carpool_driver_document_renew
+      parameters:
+        - { name: document, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, expiry_date]
+              properties:
+                file: { type: string, format: binary }
+                expiry_date: { type: string, format: date, description: Must be after today }
+      responses:
+        "201": { description: Sent for review }
+        "404": { description: Not a dated carpool document }
+        "422": { description: Missing photo or a date that is not after today }
+        "429": { description: Too many tries }
+  /carpool/driver/listings/{listing}/position:
+    post:
+      tags: [Carpool]
+      summary: L1 live location. The driver's phone sends one point about every 5 s while the ride is on the road
+      operationId: carpool_driver_position
+      parameters:
+        - { name: listing, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number }
+                lng: { type: number }
+                accuracy: { type: number }
+                speed: { type: number }
+                heading: { type: number }
+                at: { type: integer, description: Unix time in milliseconds when the point was taken }
+      responses:
+        "200": { description: "`data.stored` is false when the ride is not on the road" }
+        "404": { description: Not this driver's carpool }
+        "429": { description: More than 40 points a minute }
+  /carpool/rides/{listing}/position:
+    get:
+      tags: [Carpool]
+      summary: L1 live location. The newest car position for a rider on this carpool who has not been dropped
+      operationId: carpool_ride_position
+      parameters:
+        - { name: listing, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: OK; null position before the ride starts or when the car stopped sending }
+        "404": { description: Not a rider on this carpool }
+  /carpool/suggestions:
+    get:
+      tags: [Carpool]
+      summary: Client item 1. Carpools to show on the rider's Home Carpool panel, route near the rider first, else the soonest in the city
+      operationId: carpool_suggestions
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lng, in: query, required: true, schema: { type: number } }
+        - { name: city_id, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { description: OK }
+        "429": { description: Too many searches }
   /carpool/rides/{listing}:
     get:
       tags: [Carpool]

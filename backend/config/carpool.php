@@ -1,12 +1,11 @@
 <?php
 
 /*
-| Carpool module settings that are fixed in code.
+| Carpool module settings.
 |
-| The four admin-editable settings (enabled, search distance, auto-complete
-| hours, chat retention) live in the `carpool_settings` table instead. Each
-| value here names the spec item it comes from (Carpool.md) so an answer from
-| the client is a one-line change.
+| Most rules are admin settings in the `carpool_settings` table (Carpool > Settings). For those, the value
+| here is only the starting value written into the row on deploy, and the fallback while a column is empty.
+| The rest (marked technical) are limits of the system itself, not rules an operator would change.
 */
 
 return [
@@ -39,7 +38,7 @@ return [
     'position_min_gap_seconds' => 3,
     'position_max_accuracy_m' => 100,
 
-    // Pickup proposals must be this close to the route (P9, same check as Fixed pins).
+    // Pickup proposals must be this close to the route (P9, same check as Fixed pins). (admin setting since CL-098; this is the starting value and the fallback)
     'pickup_max_distance_m' => (int) env('CARPOOL_PICKUP_MAX_DISTANCE_M', 300),
 
     // List sizes (S12). Each list is shown in pages of this size; the apps ask for the next page.
@@ -49,13 +48,13 @@ return [
     // The search looks at the earliest this many carpools of the day and says so when there are more.
     'search_max_candidates' => (int) env('CARPOOL_SEARCH_MAX_CANDIDATES', 300),
 
-    // Chat message length limit (P9: 1,000 characters, fixed in code, not an admin setting).
-    'message_max_chars' => 1000,
+    // Chat message length limit (P9: 1,000 characters). (admin setting since CL-098; this is the starting value and the fallback)
+    'message_max_chars' => (int) env('CARPOOL_MESSAGE_MAX_CHARS', 1000),
 
-    // Chat rate limit (P9 says "a rate limit" without a number; 20 a minute is our proposal, decided 2026-11-19).
+    // Chat rate limit (P9 says "a rate limit" without a number; 20 a minute is our proposal, decided 2026-11-19). (admin setting since CL-098; this is the starting value and the fallback)
     'messages_per_minute' => (int) env('CARPOOL_MESSAGES_PER_MINUTE', 20),
 
-    // Rider code checks (section 10, proposed): wrong tries before a lock, and the lock length.
+    // Rider code checks (section 10, proposed): wrong tries before a lock, and the lock length. (admin setting since CL-098; this is the starting value and the fallback)
     'code_max_attempts' => (int) env('CARPOOL_CODE_MAX_ATTEMPTS', 3),
     'code_lock_minutes' => (int) env('CARPOOL_CODE_LOCK_MINUTES', 5),
 
@@ -70,13 +69,13 @@ return [
     // minutes after its planned pickup time (Saqib, 2026-11-19).
     'pending_expire_after_pickup_minutes' => 15,
 
-    // A driver's average shows only after this many ratings, so one early 1-star doesn't define them.
+    // A driver's average shows only after this many ratings, so one early 1-star doesn't define them. (admin setting since CL-098; this is the starting value and the fallback)
     'rating_min_count' => (int) env('CARPOOL_RATING_MIN_COUNT', 3),
 
     // The hourly lifecycle job must have run within this many hours, or carpool:heartbeat fails.
     'heartbeat_stale_hours' => 3,
 
-    // Seats a carpool driver can offer (section 2, driver sign-up).
+    // Seats a carpool driver can offer (section 2, driver sign-up). seats_max (admin setting since CL-098; this is the starting value and the fallback)
     'seats_min' => (int) env('CARPOOL_SEATS_MIN', 1),
     'seats_max' => (int) env('CARPOOL_SEATS_MAX', 6),
 
@@ -89,10 +88,10 @@ return [
     'route_min_m' => (int) env('CARPOOL_ROUTE_MIN_M', 1000),
     'route_max_m' => (int) env('CARPOOL_ROUTE_MAX_M', 1500000),
 
-    // Shortest ride a rider can ask for, in metres: the pickup must be at least this far before the drop.
+    // Shortest ride a rider can ask for, in metres: the pickup must be at least this far before the drop. (admin setting since CL-098; this is the starting value and the fallback)
     'min_ride_m' => (float) env('CARPOOL_MIN_RIDE_M', 300),
 
-    // How long a rider sees "the driver changed or delayed this carpool" on the carpool page.
+    // How long a rider sees "the driver changed or delayed this carpool" on the carpool page. (admin setting since CL-098; this is the starting value and the fallback)
     'changed_notice_hours' => (int) env('CARPOOL_CHANGED_NOTICE_HOURS', 24),
 
     // Upload size limits in kilobytes: the profile photo (driver sign-up and rider photo), and the car photos.
@@ -104,8 +103,19 @@ return [
     'rate_limit_write_per_minute' => (int) env('CARPOOL_RATE_LIMIT_WRITE_PER_MINUTE', 20),
     'rate_limit_search_per_minute' => (int) env('CARPOOL_RATE_LIMIT_SEARCH_PER_MINUTE', 60),
 
-    // "+10 min delay" on the carpool page (mockup screen 8).
+    // "+10 min delay" on the carpool page (mockup screen 8). (admin setting since CL-098; this is the starting value and the fallback)
     'delay_minutes' => (int) env('CARPOOL_DELAY_MINUTES', 10),
+
+    // Client item 3: riders and drivers see a finished chat's messages for this many days; the chat stays
+    // listed with "Messages are no longer available" until chat_retention_days, then it is deleted. (admin setting since CL-098; this is the starting value and the fallback)
+    'chat_visible_days' => (int) env('CARPOOL_CHAT_VISIBLE_DAYS', 1),
+
+    // Client item 1: suggested carpools on the rider's Home. Carpools leaving within suggest_hours whose route
+    // passes within suggest_radius_m of the rider; if none, the soonest in the rider's city. At most suggest_max.
+    // (admin setting since CL-098; this is the starting value and the fallback)
+    'suggest_radius_m' => (int) env('CARPOOL_SUGGEST_RADIUS_M', 3000),
+    'suggest_hours' => (int) env('CARPOOL_SUGGEST_HOURS', 24),
+    'suggest_max' => (int) env('CARPOOL_SUGGEST_MAX', 5),
 
     // Defaults for the one carpool_settings row (section 10, Carpool > Settings).
     'defaults' => [
