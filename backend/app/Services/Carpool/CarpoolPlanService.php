@@ -2,6 +2,7 @@
 
 namespace App\Services\Carpool;
 
+use App\Models\Carpool\CarpoolPlanOrder;
 use App\Models\Carpool\CarpoolSetting;
 use App\Models\Driver;
 use App\Models\DriverSubscription;
@@ -9,19 +10,19 @@ use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Services\NotificationCenter;
 use App\Services\RazorpayService;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Carpool plans (Carpool.md P4): day-based, no commission, paid by UPI only, no
- * auto-renew. Rows live in `driver_subscriptions` (so the hourly sweep expires
- * them) but are bought and read only here, never by the commercial wallet flow.
+ * Carpool plans (Carpool.md P4): day-based, no commission, no auto-renew. Rows live in `driver_subscriptions`
+ * (so the hourly sweep expires them) but are bought and read only here, never by the commercial wallet flow.
+ *
+ * Payment (W1) follows the driver wallet top-up exactly: a `carpool_plan_orders` row is saved before checkout,
+ * and the app's verify call, the Razorpay webhook and the payments:reconcile-pending sweeper (both through
+ * PaymentReconciliationService) all end in settle(), which is locked and idempotent.
  */
 class CarpoolPlanService
 {
-    private const ORDER_TTL_MINUTES = 120;
-
     public function __construct(private RazorpayService $razorpay)
     {
     }
@@ -104,94 +105,148 @@ class CarpoolPlanService
         return $this->activePlan($user) !== null;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Saves the order, then opens it at Razorpay (as DriverWalletController::topupRazorpay does). The price and
+     * days are copied now, so a later plan edit never changes what the driver pays for.
+     *
+     * @return array<string, mixed>
+     */
     public function createOrder(User $user, SubscriptionPlan $plan): array
     {
         $this->assertBuyable($user, $plan);
+        if ($this->activePlan($user) && $this->queuedPlan($user)) {
+            $this->fail('You already have a plan waiting to start. It starts when your current plan ends.');
+        }
 
-        $order = $this->razorpay->createOrder(
-            (int) round((float) $plan->amount * 100),
-            'cpl_' . $user->id . '_' . $plan->id . '_' . now()->format('YmdHis'),
-        );
-        Cache::put($this->orderKey($order['order_id']), [$user->id, $plan->id], now()->addMinutes(self::ORDER_TTL_MINUTES));
+        $amount = round((float) $plan->amount, 2);
 
-        return [
-            'order_id' => $order['order_id'],
-            'amount_paise' => $order['amount'],
-            'amount' => (float) $plan->amount,
-            'currency' => $order['currency'],
-            'key_id' => config('services.razorpay.key_id'),
-            'plan_id' => $plan->id,
-            'plan_title' => $plan->title,
-        ];
+        return DB::transaction(function () use ($user, $plan, $amount) {
+            $row = CarpoolPlanOrder::query()->create([
+                'user_id' => $user->id,
+                'subscription_plan_id' => $plan->id,
+                'city_id' => $plan->city_id,
+                'amount' => $amount,
+                'days_count' => max(1, (int) $plan->days_count),
+                'currency' => 'INR',
+                'status' => CarpoolPlanOrder::STATUS_PENDING,
+            ]);
+            $order = $this->razorpay->createOrder(
+                (int) round($amount * 100),
+                'cpl_' . $user->id . '_' . $plan->id . '_' . now()->format('YmdHis'),
+            );
+            $row->razorpay_order_id = $order['order_id'];
+            $row->save();
+
+            return [
+                'order_id' => $order['order_id'],
+                'amount_paise' => $order['amount'],
+                'amount' => $amount,
+                'currency' => $order['currency'],
+                'key_id' => config('services.razorpay.key_id'),
+                'plan_id' => $plan->id,
+                'plan_title' => $plan->title,
+            ];
+        });
     }
 
     /**
-     * Checks the payment and starts the plan. A plan bought while one is running
-     * starts when it ends (one queued plan at a time). Safe to call twice with the
-     * same payment: the second call returns the first result.
+     * The app's confirmation after checkout (as verifyTopupRazorpay). Safe to call after the webhook or the
+     * sweeper already settled the order: it then returns that plan.
      *
      * @return array{subscription: DriverSubscription, queued: bool}
      */
     public function verifyAndActivate(User $user, SubscriptionPlan $plan, string $orderId, string $paymentId, string $signature): array
     {
-        $this->assertBuyable($user, $plan);
-
-        $done = DriverSubscription::query()->where('razorpay_payment_id', $paymentId)->first();
-        if ($done) {
-            if ((int) $done->driver_user_id !== (int) $user->id) {
-                $this->fail('This payment was already used.');
-            }
-
-            return ['subscription' => $done, 'queued' => (bool) $done->is_queued];
+        $order = CarpoolPlanOrder::query()->where('user_id', $user->id)->where('razorpay_order_id', $orderId)->first();
+        if (! $order) {
+            abort(404, 'Plan order not found.');
         }
-
-        $bound = Cache::get($this->orderKey($orderId));
-        if ($bound !== [$user->id, $plan->id]) {
+        if ((int) $order->subscription_plan_id !== (int) $plan->id) {
             $this->fail('This payment does not match the plan.');
         }
+        if ($order->status === CarpoolPlanOrder::STATUS_SUCCESS && $order->subscription) {
+            return ['subscription' => $order->subscription, 'queued' => (bool) $order->subscription->is_queued];
+        }
+        if (CarpoolPlanOrder::query()->where('razorpay_payment_id', $paymentId)->where('id', '!=', $order->id)->exists()) {
+            $this->fail('This payment was already used.');
+        }
         if (! $this->razorpay->verifyPaymentSignature($orderId, $paymentId, $signature)) {
+            $order->status = CarpoolPlanOrder::STATUS_FAILED;
+            $order->save();
             $this->fail('Payment could not be verified.');
         }
-        $order = $this->razorpay->fetchOrder($orderId);
-        $paise = (int) round((float) $plan->amount * 100);
-        if (! $order || $order['amount'] !== $paise || $order['amount_paid'] < $paise) {
+        // Not captured yet (or a different amount): leave the order waiting; the webhook or the sweeper settles it.
+        $remote = $this->razorpay->fetchOrder($orderId);
+        $paise = (int) round((float) $order->amount * 100);
+        if (! $remote || $remote['amount'] !== $paise || $remote['amount_paid'] < $paise) {
             $this->fail('Payment is not complete yet.');
         }
 
-        return DB::transaction(function () use ($user, $plan, $orderId, $paymentId) {
-            User::query()->whereKey($user->id)->lockForUpdate()->first();
+        $sub = $this->settle($order, $paymentId, true)['subscription'];
+        if (! $sub) {
+            $this->fail('Payment could not be applied. Please contact support.');
+        }
 
-            $running = $this->activePlan($user);
-            if ($running && $this->queuedPlan($user)) {
-                $this->fail('You already have a plan waiting to start. It starts when your current plan ends.');
+        return ['subscription' => $sub, 'queued' => (bool) $sub->is_queued];
+    }
+
+    /**
+     * The one place a carpool plan order is settled, from the app, the webhook or the sweeper (as applyTopup).
+     * Captured money always becomes a plan, exactly once: it starts now, or when the driver's last carpool plan
+     * ends if one is running or waiting. A failure only marks a still-open order FAILED.
+     *
+     * @return array{action: string, subscription: ?DriverSubscription}
+     */
+    public function settle(CarpoolPlanOrder $order, string $paymentId, bool $captured): array
+    {
+        return DB::transaction(function () use ($order, $paymentId, $captured) {
+            $locked = CarpoolPlanOrder::query()->lockForUpdate()->find($order->id);
+            if (! $locked || $locked->status === CarpoolPlanOrder::STATUS_SUCCESS) {
+                return ['action' => 'already_settled', 'subscription' => $locked?->subscription];
+            }
+            if (! $captured) {
+                $locked->status = CarpoolPlanOrder::STATUS_FAILED;
+                $locked->save();
+
+                return ['action' => 'marked_failed', 'subscription' => null];
+            }
+            $user = $locked->user_id ? User::query()->whereKey($locked->user_id)->lockForUpdate()->first() : null;
+            if (! $user) {
+                return ['action' => 'no_user', 'subscription' => null];
             }
 
             $now = now();
-            $days = max(1, (int) $plan->days_count);
-            $start = $running ? $running->expires_at->copy() : $now->copy();
+            $lastEnd = $this->carpoolRows($user)->where('expires_at', '>', $now)->max('expires_at');
+            $start = $lastEnd ? \Illuminate\Support\Carbon::parse($lastEnd) : $now->copy();
+            $days = max(1, (int) $locked->days_count);
             $sub = DriverSubscription::query()->create([
-                'subscription_plan_id' => $plan->id,
+                'subscription_plan_id' => $locked->subscription_plan_id,
                 'driver_user_id' => $user->id,
-                'city_id' => $plan->city_id,
+                'city_id' => $locked->city_id,
                 'vehicle_type_id' => null,
                 'meter_type' => SubscriptionPlan::METER_DAYS,
-                'amount_paid' => $plan->amount,
+                'amount_paid' => $locked->amount,
                 'commission_percent' => 0,
                 'pricing_model' => SubscriptionPlan::MODEL_SUBSCRIPTION,
                 'payment_method' => 'upi',
                 'payment_reference' => $paymentId,
-                'razorpay_order_id' => $orderId,
+                'razorpay_order_id' => $locked->razorpay_order_id,
                 'razorpay_payment_id' => $paymentId,
                 'days_count' => $days,
                 'starts_at' => $start,
                 'expires_at' => $start->copy()->addDays($days),
                 'status' => DriverSubscription::STATUS_ACTIVE,
-                'is_queued' => (bool) $running,
+                'is_queued' => $start->greaterThan($now),
                 'auto_renew' => false,
             ]);
 
-            return ['subscription' => $sub, 'queued' => (bool) $running];
+            $locked->razorpay_payment_id = $paymentId;
+            $locked->status = CarpoolPlanOrder::STATUS_SUCCESS;
+            $locked->paid_at = $now;
+            $locked->driver_subscription_id = $sub->id;
+            $locked->save();
+
+            return ['action' => 'confirmed', 'subscription' => $sub];
         });
     }
 
@@ -217,11 +272,6 @@ class CarpoolPlanService
             ->where('driver_user_id', $user->id)
             ->where('status', DriverSubscription::STATUS_ACTIVE)
             ->whereHas('plan', fn ($p) => $p->where('audience', SubscriptionPlan::AUDIENCE_CARPOOL));
-    }
-
-    private function orderKey(string $orderId): string
-    {
-        return 'carpool_plan_order:' . $orderId;
     }
 
     private function fail(string $message): never

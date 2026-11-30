@@ -59,7 +59,12 @@ class CarpoolPlanTest extends TestCase
     private function razorpay(int $paidPaise = 19900, int $orderPaise = 19900, bool $validSig = true): void
     {
         $mock = Mockery::mock(RazorpayService::class);
-        $mock->shouldReceive('createOrder')->andReturnUsing(fn ($p) => ['order_id' => 'order_' . $p, 'amount' => $p, 'currency' => 'INR']);
+        $n = 0;
+        $mock->shouldReceive('createOrder')->andReturnUsing(function ($p) use (&$n) {
+            $n++;
+
+            return ['order_id' => 'order_' . $p . '_' . $n, 'amount' => $p, 'currency' => 'INR'];
+        });
         $mock->shouldReceive('verifyPaymentSignature')->andReturn($validSig);
         $mock->shouldReceive('fetchOrder')->andReturn(['id' => 'x', 'status' => 'paid', 'amount' => $orderPaise, 'amount_paid' => $paidPaise]);
         $this->app->instance(RazorpayService::class, $mock);
@@ -152,9 +157,17 @@ class CarpoolPlanTest extends TestCase
     public function test_same_payment_twice_gives_one_plan(): void
     {
         $this->razorpay();
-        $this->buy($this->user, $this->plan, 'pay_same')->assertCreated();
-        $this->buy($this->user, $this->plan, 'pay_same')->assertCreated();
+        Sanctum::actingAs($this->user, ['act-as:driver']);
+        $order = $this->postJson('/api/carpool/plan/upi/order', ['plan_id' => $this->plan->id])->assertOk()->json('order_id');
+        $verify = fn () => $this->postJson('/api/carpool/plan/upi/verify', [
+            'plan_id' => $this->plan->id, 'razorpay_order_id' => $order, 'razorpay_payment_id' => 'pay_same', 'razorpay_signature' => 'sig',
+        ]);
+        $first = $verify()->assertCreated()->json('subscription.id');
+        $this->assertSame($first, $verify()->assertCreated()->json('subscription.id'));
+        $this->assertSame(1, DriverSubscription::count());
 
+        // The same payment cannot pay for a second order.
+        $this->buy($this->user, $this->plan, 'pay_same')->assertStatus(422);
         $this->assertSame(1, DriverSubscription::count());
     }
 
@@ -168,7 +181,8 @@ class CarpoolPlanTest extends TestCase
         $queued = DriverSubscription::where('is_queued', true)->firstOrFail();
         $this->assertTrue($queued->starts_at->equalTo($first->expires_at));
 
-        $this->buy($this->user, $this->plan, 'pay_c')->assertStatus(422);
+        // W1: the third is refused before the driver pays (at the order), not after.
+        $this->postJson('/api/carpool/plan/upi/order', ['plan_id' => $this->plan->id])->assertStatus(422);
         $this->assertSame(2, DriverSubscription::count());
     }
 

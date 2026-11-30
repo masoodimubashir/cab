@@ -24,9 +24,10 @@ use Illuminate\Support\Facades\Log;
  *      Razorpay Orders API about anything still PENDING after 15 minutes —
  *      the safety net for lost webhooks.
  *
- * A Razorpay order belongs to exactly one of four flows, each with its own
+ * A Razorpay order belongs to exactly one of five flows, each with its own
  * table: solo-ride `payments`, fixed `fixed_seat_holds`, shuttle
- * `shuttle_passenger_bookings`, driver `wallet_topups`. This service finds
+ * `shuttle_passenger_bookings`, driver `wallet_topups`, carpool driver plan
+ * `carpool_plan_orders` (settled by CarpoolPlanService::settle). This service finds
  * the owner and applies the same success path the in-app verify endpoint
  * would have taken. Every path is idempotent (status guards + row locks), so
  * webhook, sweeper, and app verify can race safely.
@@ -85,6 +86,15 @@ class PaymentReconciliationService
             ->first();
         if ($shuttle) {
             return ['matched' => 'shuttle', 'action' => $this->applyShuttle($shuttle, $razorpayPaymentId, $captured, $source)];
+        }
+
+        // 5) Carpool driver plan (same shape as the wallet top-up)
+        $carpoolPlan = \App\Models\Carpool\CarpoolPlanOrder::query()
+            ->where('razorpay_payment_id', $razorpayPaymentId)
+            ->when($razorpayOrderId, fn ($q) => $q->orWhere('razorpay_order_id', $razorpayOrderId))
+            ->first();
+        if ($carpoolPlan) {
+            return ['matched' => 'carpool_plan', 'action' => app(\App\Services\Carpool\CarpoolPlanService::class)->settle($carpoolPlan, $razorpayPaymentId, $captured)['action']];
         }
 
         Log::warning('DreamCabs payment reconciliation: no record owns this Razorpay payment', [
@@ -673,6 +683,26 @@ class PaymentReconciliationService
                     fn (string $paymentId) => $this->applyShuttle($booking, $paymentId, true, 'sweeper'),
                     null, // customer can still retry; admin cancel handles the rest
                     $booking->created_at,
+                    $stats,
+                );
+            });
+
+        // 4b) Carpool driver plans stuck PENDING (same as the top-ups above)
+        \App\Models\Carpool\CarpoolPlanOrder::query()
+            ->where('status', \App\Models\Carpool\CarpoolPlanOrder::STATUS_PENDING)
+            ->whereNotNull('razorpay_order_id')
+            ->whereBetween('updated_at', [$floor, $cutoff])
+            ->orderBy('id')
+            ->limit($batch)
+            ->get()
+            ->each(function (\App\Models\Carpool\CarpoolPlanOrder $order) use (&$stats) {
+                $stats['checked']++;
+                $plans = app(\App\Services\Carpool\CarpoolPlanService::class);
+                $this->sweepOrder(
+                    (string) $order->razorpay_order_id,
+                    fn (string $paymentId) => $plans->settle($order, $paymentId, true)['action'],
+                    fn () => $plans->settle($order, '', false)['action'],
+                    $order->created_at,
                     $stats,
                 );
             });
