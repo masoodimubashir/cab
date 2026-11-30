@@ -144,6 +144,7 @@ class Trip extends Model
     }
 
     protected $casts = [
+        'cash_balance_online_at' => 'datetime',
         'pickup_lat' => 'float',
         'pickup_lng' => 'float',
         'drop_lat' => 'float',

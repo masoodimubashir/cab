@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.app.json",
+  "files": ["private-lifecycle-preview.ts", "../src/polyfills.ts"],
+  "include": ["../src/**/*.d.ts"]
+}
+

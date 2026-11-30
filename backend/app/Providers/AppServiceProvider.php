@@ -42,6 +42,11 @@ class AppServiceProvider extends ServiceProvider
             return [Limit::perMinute((int) config('carpool.rate_limit_search_per_minute', 60))->by('carpool-search:' . ($request->user()?->id ?: $request->ip()))];
         });
 
+        RateLimiter::for('fare-estimates', function (Request $request) {
+            $user = $request->user('sanctum');
+            return Limit::perMinute(60)->by($user ? 'user:' . $user->id : 'ip:' . $request->ip());
+        });
+
         RateLimiter::for('booking', function (Request $request) {
             $userId = optional($request->user())->id;
             $key = 'booking:' . ($userId ?: $request->ip());

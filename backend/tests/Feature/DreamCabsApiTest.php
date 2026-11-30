@@ -219,11 +219,15 @@ class DreamCabsApiTest extends TestCase
             'location' => ['lat' => 12.9705, 'lng' => 77.6005],
         ])->assertOk();
 
-        // Customer pays cash -> SUCCESS payment.
+        // The driver confirms the cash -> SUCCESS payment. The rider cannot.
         Sanctum::actingAs($customer);
-        $this->postJson("/api/trips/{$tripId}/pay/cash", [])->assertOk();
+        $this->postJson("/api/trips/{$tripId}/pay/cash", [])->assertStatus(403);
+        Sanctum::actingAs($driver);
+        $this->postJson("/api/trips/{$tripId}/cash-received", [])->assertOk()
+            ->assertJsonPath('payment.status', 'SUCCESS');
 
         // Customer rates driver after completion.
+        Sanctum::actingAs($customer);
         $this->postJson("/api/trips/{$tripId}/rating", [
             'score' => 5,
             'comment' => 'Great trip',
@@ -256,11 +260,12 @@ class DreamCabsApiTest extends TestCase
             'completed_at' => now(),
         ]);
 
-        Sanctum::actingAs($customer);
-        $this->postJson("/api/trips/{$trip->id}/pay/cash", [])
+        Sanctum::actingAs($driver);
+        $this->postJson("/api/trips/{$trip->id}/cash-received", [])
             ->assertOk()
             ->assertJsonPath('payment.status', 'SUCCESS');
 
+        Sanctum::actingAs($customer);
         $this->postJson("/api/trips/{$trip->id}/invoice", [])
             ->assertOk()
             ->assertJsonStructure(['invoice' => ['id', 'invoice_no', 'trip_id']]);

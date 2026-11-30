@@ -1,5 +1,9 @@
 import { Component, Input } from '@angular/core';
 import { ModalController } from '@ionic/angular';
+import { ApiService } from '../../core/api.service';
+
+/** What happened to the cash owed on a cash ride. */
+export type CashOutcome = 'pending' | 'received' | 'online';
 
 /**
  * Bottom-sheet modal shown to the driver right after they tap "Complete ride".
@@ -19,11 +23,52 @@ export class TripSummaryModal {
   /** Left to collect after the rider's prepayment. 0 on a normal ride. */
   @Input() balanceDue = 0;
 
-  constructor(private modalCtrl: ModalController) {}
+  cashOutcome: CashOutcome = 'pending';
+  cashBusy = false;
+  cashError: string | null = null;
+
+  constructor(private modalCtrl: ModalController, private api: ApiService) {}
 
   /** Did the ride cost more than the rider already paid? */
   get hasBalance(): boolean {
     return this.balanceDue > 0;
+  }
+
+  /** A cash ride with cash still to collect: only the driver can confirm it. */
+  get isCashBalance(): boolean {
+    return this.hasBalance && this.paymentMethod === 'CASH';
+  }
+
+  /** The driver must say what happened to the cash before closing the sheet. */
+  get canClose(): boolean {
+    return !this.isCashBalance || this.cashOutcome !== 'pending';
+  }
+
+  /** Driver has the cash in hand. */
+  confirmCashReceived(): void {
+    this.sendCashOutcome('cash-received', 'received');
+  }
+
+  /** Rider has no cash: let them pay the rest in their app instead. */
+  letRiderPayOnline(): void {
+    this.sendCashOutcome('cash-pay-online', 'online');
+  }
+
+  private sendCashOutcome(path: string, outcome: CashOutcome): void {
+    const tripId = this.trip?.['id'];
+    if (tripId == null || this.cashBusy) return;
+    this.cashBusy = true;
+    this.cashError = null;
+    this.api.post(`/trips/${tripId}/${path}`, {}).subscribe({
+      next: () => {
+        this.cashOutcome = outcome;
+        this.cashBusy = false;
+      },
+      error: (err) => {
+        this.cashError = err?.error?.message || 'Could not save. Check your connection and try again.';
+        this.cashBusy = false;
+      },
+    });
   }
 
   get finalFare(): number {
@@ -62,6 +107,7 @@ export class TripSummaryModal {
   }
 
   done(): void {
+    if (!this.canClose) return;
     void this.modalCtrl.dismiss({ dismissed: true });
   }
 }

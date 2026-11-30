@@ -158,7 +158,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/me/notifications/{appNotification}/read', [NotificationsController::class, 'markRead']);
 });
 
-Route::post('/pricing/estimate', [PricingController::class, 'estimate'])->middleware('throttle:booking');
+Route::post('/pricing/estimate', [PricingController::class, 'estimate'])->middleware('throttle:fare-estimates');
 Route::post('/pricing/seat-estimate', [PricingController::class, 'seatEstimate'])->middleware('throttle:booking');
 Route::post('/shuttle/quote', [PricingController::class, 'shuttleQuote'])->middleware('throttle:booking');
 
@@ -189,6 +189,11 @@ Route::middleware(['auth:sanctum', 'role:driver'])->group(function () {
     Route::post('/trips/{trip}/no-show', [TripsController::class, 'markNoShow']);
     Route::post('/trips/{trip}/driver-cancel', [TripsController::class, 'driverCancel']);
     Route::post('/drivers/trips/{trip}/cancel', [TripsController::class, 'driverCancel']);
+
+    // Cash ride, after drop-off: only the driver confirms the cash, or lets the
+    // rider pay the rest in the app instead.
+    Route::post('/trips/{trip}/cash-received', [PaymentsController::class, 'driverCashReceived'])->middleware('idempotent');
+    Route::post('/trips/{trip}/cash-pay-online', [PaymentsController::class, 'driverCashPayOnline'])->middleware('idempotent');
 
     // Shared-departure manifest: read + per-seat board / no-show.
     Route::get('/trips/{trip}/manifest', [DriverManifestController::class, 'show']);
@@ -301,6 +306,7 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
     Route::get('/admin/drivers/{driver}/wallet/payout-summary', [AdminDriversController::class, 'payoutSummary'])->middleware('permission:drivers');
     Route::post('/admin/drivers/{driver}/wallet/payout', [AdminDriversController::class, 'recordPayout'])->middleware('permission:drivers');
     Route::get('/admin/drivers/{driver}/full', [AdminDriversController::class, 'fullProfile'])->middleware('permission:drivers');
+    Route::get('/admin/cities/{city}/vehicle-drivers', [AdminRouteGroupsController::class, 'cityDrivers'])->middleware(['manager.city', 'permission:drivers'])->name('admin.vehicle-drivers');
     Route::patch('/admin/drivers/{driver}', [AdminDriversController::class, 'updateDriver'])->middleware('permission:drivers');
     Route::post('/admin/drivers/{driver}/documents', [AdminDriversController::class, 'uploadDocument'])->middleware('permission:drivers');
     Route::get('/admin/drivers/{driver}/documents/{document}/file', [AdminDriversController::class, 'documentFile'])
@@ -433,9 +439,12 @@ Route::middleware(['auth:sanctum', 'role:admin'])->group(function () {
         Route::get('/admin/cities/{city}/vehicle-types', [AdminVehicleTypesController::class, 'index'])->middleware('permission:vehicles|pricing|manual_dispatch|rides');
         Route::post('/admin/cities/{city}/vehicle-types', [AdminVehicleTypesController::class, 'store'])->middleware('permission:vehicles');
         Route::post('/admin/cities/{city}/vehicle-types/batch', [AdminVehicleTypesController::class, 'storeBatch'])->middleware('permission:vehicles');
+        Route::post('/admin/cities/{city}/vehicle-types/batch-in-cities', [AdminVehicleTypesController::class, 'storeBatch'])->middleware('permission:vehicles');
         Route::post('/admin/cities/{city}/vehicle-types/copy-to-city', [AdminVehicleTypesController::class, 'copyToCity'])->middleware('permission:vehicles');
         Route::get('/admin/cities/{city}/vehicle-types/{vehicleType}', [AdminVehicleTypesController::class, 'show'])->middleware('permission:vehicles|pricing');
+        Route::patch('/admin/cities/{city}/vehicle-types/{vehicleType}/private-rate-card', [AdminPricingController::class, 'savePrivateRateCard'])->middleware('permission:vehicles|pricing');
         Route::patch('/admin/cities/{city}/vehicle-types/{vehicleType}/shared-details', [AdminVehicleTypesController::class, 'updateSharedDetails'])->middleware('permission:vehicles');
+        Route::get('/admin/cities/{city}/vehicle-types/{vehicleType}/matching-cities', [AdminVehicleTypesController::class, 'matchingCities'])->middleware('permission:vehicles');
         Route::patch('/admin/cities/{city}/vehicle-types/{vehicleType}', [AdminVehicleTypesController::class, 'update'])->middleware('permission:vehicles');
         Route::post('/admin/cities/{city}/vehicle-types/{vehicleType}', [AdminVehicleTypesController::class, 'update'])->middleware('permission:vehicles');
         Route::delete('/admin/cities/{city}/vehicle-types/{vehicleType}', [AdminVehicleTypesController::class, 'destroy'])->middleware('permission:vehicles');

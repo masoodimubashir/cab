@@ -27,7 +27,10 @@ export type PaymentChoice = 'online' | 'gpay' | 'cash';
       <div class="pmm__sheet" (click)="$event.stopPropagation()">
         <div class="pmm__grip"></div>
         <h2 class="pmm__title">{{ title }}</h2>
-        <p class="pmm__amt" *ngIf="amount != null">Total <b>₹{{ amount | number:'1.0-2' }}</b></p>
+        <p class="pmm__amt" *ngIf="amount != null">
+          Total <b>₹{{ totalAmount | number:'1.0-2' }}</b>
+          <span *ngIf="discount > 0"> · ₹{{ discount | number:'1.0-2' }} coupon applied</span>
+        </p>
 
         <div class="pmm__cue" *ngIf="loading">Loading payment options…</div>
 
@@ -44,7 +47,7 @@ export type PaymentChoice = 'online' | 'gpay' | 'cash';
             <ion-icon class="pmm__chev" name="chevron-forward-outline" aria-hidden="true"></ion-icon>
           </button>
 
-          <button type="button" class="pmm__opt pmm__opt--cash" *ngIf="m.cash" [disabled]="busy" (click)="choose('cash')">
+          <button type="button" class="pmm__opt pmm__opt--cash" *ngIf="m.cash && !hideCash" [disabled]="busy" (click)="choose('cash')">
             <ion-icon class="pmm__ic" name="cash-outline" aria-hidden="true"></ion-icon>
             <span class="pmm__txt">
               <b>Cash</b>
@@ -54,7 +57,7 @@ export type PaymentChoice = 'online' | 'gpay' | 'cash';
             <ion-icon class="pmm__chev" name="chevron-forward-outline" aria-hidden="true"></ion-icon>
           </button>
 
-          <p class="pmm__none" *ngIf="!m.online && !m.gpay && !m.cash">No payment methods are available right now.</p>
+          <p class="pmm__none" *ngIf="!m.online && !m.gpay && (!m.cash || hideCash)">No payment methods are available right now.</p>
         </ng-container>
 
         <button type="button" class="pmm__cancel" [disabled]="busy" (click)="dismiss.emit()">Cancel</button>
@@ -91,6 +94,11 @@ export class PaymentMethodModalComponent implements OnChanges {
   @Input() title = 'Choose how to pay';
   /** Set while the parent runs the payment, to lock the buttons. */
   @Input() busy = false;
+  /** Coupon taken off `amount`. The cash deposit stays on the full fare; the
+   *  coupon comes off the cash owed to the driver. 0 = no coupon. */
+  @Input() discount = 0;
+  /** Hide Cash (e.g. a balance after the ride, which the driver collects). */
+  @Input() hideCash = false;
 
   @Output() select = new EventEmitter<PaymentChoice>();
   @Output() dismiss = new EventEmitter<void>();
@@ -106,15 +114,20 @@ export class PaymentMethodModalComponent implements OnChanges {
     }
   }
 
+  get totalAmount(): number {
+    if (this.amount == null) return 0;
+    return Math.max(0, this.amount - Math.max(0, this.discount));
+  }
+
   get depositAmount(): number {
     const pct = this.methods?.cash_deposit_percent ?? 0;
     if (this.amount == null || pct <= 0) return 0;
-    return Math.round(this.amount * pct / 100);
+    return Math.min(Math.round(this.amount * pct / 100), this.totalAmount);
   }
 
   get balanceAmount(): number {
     if (this.amount == null) return 0;
-    return Math.max(0, this.amount - this.depositAmount);
+    return Math.max(0, this.totalAmount - this.depositAmount);
   }
 
   choose(method: PaymentChoice): void {

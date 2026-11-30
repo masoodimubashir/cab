@@ -137,6 +137,39 @@ class CommissionSettlementService
     }
 
     /**
+     * A cash ride's balance paid in the app AFTER the ride (the driver tapped
+     * "Customer will pay online"). Settlement already ran at completion and
+     * assumed the driver holds that money in cash, so the operator now owes it
+     * to the driver: credit it to their payout ledger. Once per payment.
+     */
+    public function creditLateCashBalance(Trip $trip, Payment $payment): void
+    {
+        if ($trip->status !== 'COMPLETED' || ! $trip->driver
+            || strtolower((string) ($trip->payment_method ?? '')) !== 'cash'
+            || $payment->status !== 'SUCCESS' || $payment->provider !== 'RAZORPAY'
+            || $payment->cash_deposit_amount !== null) {
+            return;
+        }
+
+        $alreadyCredited = \App\Models\DriverPayoutLedger::query()
+            ->where('trip_id', $trip->id)
+            ->where('payment_id', $payment->id)
+            ->exists();
+        $amount = round(max(0.0, (float) $payment->amount - (float) $payment->gateway_fee_amount), 2);
+        if ($alreadyCredited || $amount <= 0) {
+            return;
+        }
+
+        $this->payoutLedger->recordCollection(
+            $trip->driver,
+            $amount,
+            \App\Models\DriverPayoutLedger::SOURCE_ONLINE_FARE,
+            $trip->id,
+            ['payment_id' => $payment->id, 'notes' => 'Cash ride balance paid online after the ride']
+        );
+    }
+
+    /**
      * Settles any prepayment riding on this trip.
      */
     private function settleBookingPayments(Trip $trip): void

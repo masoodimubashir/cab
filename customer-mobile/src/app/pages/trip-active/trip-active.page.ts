@@ -1,4 +1,6 @@
-import { watchMapCamera, releaseMapCamera } from '../../core/map-camera';
+import { buildPrivateOriginMarker } from '../../core/private-trip-pin';
+import { JourneyPreview } from '../booking/private/journey-preview';
+import { watchMapCamera, resumeMapCamera, releaseMapCamera } from '../../core/map-camera';
 import { CUSTOMER_MAP_STYLE, fitCustomerMap, focusCustomerNavigation } from '../../core/customer-map';
 import { Component, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { Location } from '@angular/common';
@@ -139,8 +141,10 @@ export class TripActivePage implements OnInit, OnDestroy {
   payModalOpen = false;
   // What the server says is still owed on this trip, and whether it's payable
   // yet. `prepay` means the ride hasn't run — the rider is paying up front.
-  // Absent on older backends, where the page falls back to "pay once completed".
-  paymentDue: { amount: number; payable: boolean; prepay: boolean } | null = null;
+  // Keep checkout closed until the API confirms a payable balance.
+  // `cash_to_driver`: a finished cash ride whose rest is owed to the driver in
+  // cash. Only the driver confirms it, so the rider gets no Pay now button.
+  paymentDue: { amount: number; payable: boolean; prepay: boolean; cash_to_driver?: boolean } | null = null;
   // Per-city "Vehicle make & model" toggle (default ON). When false, the rider
   // sees only the number plate — the make/model line is hidden.
   showVehicleMakeModel = true;
@@ -207,6 +211,22 @@ export class TripActivePage implements OnInit, OnDestroy {
   private unsubscribeRealtime: (() => void) | null = null;
   private map: any | null = null;
   private driverMarker: any | null = null;
+  showOverview = false;
+  private preview: JourneyPreview | null = null;
+  private previewKey = '';
+  private mapResize?: ResizeObserver;
+  get canPreviewTrip(): boolean {
+    const t = this.trip;
+    return !!t && !this.isShuttleTrip && t.status === 'PAYMENT_PENDING' &&
+      t.pickup_lat != null && t.pickup_lng != null && t.drop_lat != null && t.drop_lng != null;
+  }
+
+  toggleMapView(): void {
+    this.showOverview = !this.showOverview;
+    resumeMapCamera(this.map);
+    this.fitMap();
+  }
+
   private pickupMarker: any | null = null;
   private dropMarker: any | null = null;
   private navRoute = new NavigationRouteRenderer();
@@ -341,11 +361,14 @@ export class TripActivePage implements OnInit, OnDestroy {
       case 'ARRIVED_DROP':
         return shuttle
           ? { title: "You've arrived", sub: 'Your Shuttle was prepaid.' }
-          : { title: "You've arrived", sub: 'Please complete payment' };
+          : { title: "You've arrived", sub: 'Your driver has reached the destination.' };
       case 'COMPLETED':
         return shuttle
           ? { title: 'Shuttle trip complete', sub: 'Thanks for riding.' }
-          : { title: 'Trip complete', sub: 'Tap to pay & rate' };
+          : { title: 'Trip complete', sub: this.cashToDriver ? `Pay ₹${this.paymentDue?.amount} cash to your driver.`
+              : this.canPayNow ? 'A balance remains on this ride.'
+              : this.paymentDue?.amount === 0 ? 'Nothing left to pay. You can rate your ride.'
+              : 'Checking your final balance.' };
       case 'CANCELLED':
         return shuttle
           ? { title: 'Shuttle cancelled', sub: 'Refund is pending manual Razorpay processing.' }
@@ -384,6 +407,8 @@ export class TripActivePage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.mapResize?.disconnect();
+    this.preview?.clear();
     releaseMapCamera(this.map);
     if (this.poll) clearInterval(this.poll);
     if (this.shuttleCodePoll) clearInterval(this.shuttleCodePoll);
@@ -428,6 +453,8 @@ export class TripActivePage implements OnInit, OnDestroy {
         mapId: 'DEMO_MAP_ID',
       });
       watchMapCamera(this.map);
+      this.mapResize = new ResizeObserver(() => this.fitMap());
+      this.mapResize.observe(div);
 
       // Draw whatever we already have (markers + route); otherwise just frame.
       if (this.trip) this.updateRouteMarkers();
@@ -476,9 +503,8 @@ export class TripActivePage implements OnInit, OnDestroy {
             if (typeof res.cancel_block_radius_m === 'number') {
               this.cancelBlockRadiusM = res.cancel_block_radius_m;
             }
-            if (res.payment_due) {
-              this.paymentDue = res.payment_due;
-            }
+            this.paymentDue = res.payment_due ?? null;
+            if (!this.canPayNow) this.payModalOpen = false;
             if (this.selectedPaymentMethod == null && this.trip.payment_method) {
               this.selectedPaymentMethod = this.trip.payment_method;
             }
@@ -528,7 +554,9 @@ export class TripActivePage implements OnInit, OnDestroy {
 
   /** Is there money to collect right now (before the ride, or after it)? */
   get canPayNow(): boolean {
-    return this.paymentDue ? this.paymentDue.payable : this.isCompleted();
+    const due = this.paymentDue;
+    if (!due?.payable || !(due.amount > 0)) return false;
+    return due.prepay ? this.trip?.status === 'PAYMENT_PENDING' : this.isCompleted();
   }
 
   /**
@@ -537,6 +565,16 @@ export class TripActivePage implements OnInit, OnDestroy {
    */
   get isPrepaying(): boolean {
     return !!this.paymentDue?.prepay;
+  }
+
+  /** Finished cash ride with cash still owed to the driver (no app payment). */
+  get cashToDriver(): boolean {
+    return this.isCompleted() && !!this.paymentDue?.cash_to_driver && (this.paymentDue?.amount ?? 0) > 0;
+  }
+
+  /** The fare before any coupon; the payment sheet takes the coupon off itself. */
+  get sheetFare(): number | null {
+    return this.paymentDue?.amount ?? this.trip?.final_fare ?? null;
   }
 
   async applyCoupon(): Promise<void> {
@@ -589,7 +627,7 @@ export class TripActivePage implements OnInit, OnDestroy {
           position: pos,
           map: this.map,
           title: 'Pickup',
-          content: buildPassengerMarkerElement({ kind: 'pickup', name: 'Pickup' }),
+          content: this.isShuttleTrip ? buildPassengerMarkerElement({ kind: 'pickup', name: 'Pickup' }) : buildPrivateOriginMarker('Pickup'),
         });
       } else {
         this.pickupMarker.position = pos;
@@ -602,7 +640,7 @@ export class TripActivePage implements OnInit, OnDestroy {
           position: pos,
           map: this.map,
           title: 'Drop',
-          content: buildPassengerMarkerElement({ kind: 'drop', name: 'Drop' }),
+          content: this.isShuttleTrip ? buildPassengerMarkerElement({ kind: 'drop', name: 'Drop' }) : buildPrivateOriginMarker('Destination', true),
         });
       } else {
         this.dropMarker.position = pos;
@@ -646,9 +684,25 @@ export class TripActivePage implements OnInit, OnDestroy {
   }
 
   private fitMap(): void {
-    if (this.navRoute.following) return;
     if (!this.map) return;
-    if (this.trip && this.shouldShowRoute()) {
+    if (this.canPreviewTrip && this.showOverview) {
+      const t = this.trip!;
+      const div = this.map.getDiv();
+      const key = [t.pickup_lat, t.pickup_lng, t.drop_lat, t.drop_lng, div.clientWidth, div.clientHeight].join(',');
+      if (key !== this.previewKey) {
+        this.previewKey = key;
+        this.preview ??= new JourneyPreview(this.map, true);
+        this.preview.start({ lat: Number(t.pickup_lat), lng: Number(t.pickup_lng) },
+          { lat: Number(t.drop_lat), lng: Number(t.drop_lng) }, () => {});
+      }
+      return;
+    }
+    this.preview?.clear();
+    this.preview = null;
+    this.previewKey = '';
+    this.showOverview = false;
+    if (this.navRoute.following) return;
+    if (this.trip && (this.shouldShowRoute() || (!this.isShuttleTrip && this.trip.status === 'PAYMENT_PENDING'))) {
       const boarded = this.trip.status === 'EN_ROUTE_DROP' || this.trip.status === 'ARRIVED_DROP';
       const lat = boarded ? this.trip.drop_lat : this.trip.pickup_lat;
       const lng = boarded ? this.trip.drop_lng : this.trip.pickup_lng;
@@ -668,14 +722,7 @@ export class TripActivePage implements OnInit, OnDestroy {
       }
     }
     if (any) {
-      // The sheet floats over the bottom of the map, so pad the framing to
-      // keep pins in the visible band above it.
-      const bottomPad = this.isCompleted()
-        ? Math.round(window.innerHeight * 0.5)
-        : this.sheetCollapsed
-          ? 130
-          : Math.round(window.innerHeight * 0.4);
-      fitCustomerMap(this.map, bounds, { top: 96, right: 56, bottom: bottomPad, left: 56 });
+      fitCustomerMap(this.map, bounds, { top: 80, right: 54, bottom: 28, left: 54 });
     }
   }
 
@@ -960,6 +1007,10 @@ export class TripActivePage implements OnInit, OnDestroy {
     this.trip = { ...this.trip, status: p.status };
 
     if (changed) {
+      this.paymentDue = null;
+      this.payModalOpen = false;
+      this.couponPreview = null;
+      this.refresh();
       // The ETA target flips between pickup and drop across phases — drop any
       // stale value, then recompute for the new phase (or leave it cleared if
       // ETA no longer applies, e.g. ARRIVED_PICKUP / ARRIVED_DROP).
@@ -1327,6 +1378,7 @@ export class TripActivePage implements OnInit, OnDestroy {
   }
 
   async pay(): Promise<void> {
+    if (!this.canPayNow) return;
     // The shared sheet renders only the operator's enabled methods
     // (Online / GPay / Cash) and shows the cash deposit split.
     this.payModalOpen = true;
@@ -1336,12 +1388,11 @@ export class TripActivePage implements OnInit, OnDestroy {
    *  (GPay locked to UPI); Cash runs the upfront-deposit flow. */
   onPrivatePayMethod(method: PaymentChoice): void {
     this.payModalOpen = false;
+    if (!this.canPayNow) return;
     if (method === 'cash') {
+      // After the ride, cash is confirmed by the driver, never by the rider.
       if (this.isCompleted()) {
-        this.api.post(`/trips/${this.tripId}/pay/cash`, {}).subscribe({
-          next: () => this.refresh(),
-          error: (err) => { this.toastCtrl.create({ message: err?.error?.message || 'Could not record cash payment.', duration: 2500 }).then(t => t.present()); },
-        });
+        this.toastCtrl.create({ message: 'Your driver confirms cash payments.', duration: 2500 }).then(t => t.present());
         return;
       }
       void this.doPayCashDeposit();
