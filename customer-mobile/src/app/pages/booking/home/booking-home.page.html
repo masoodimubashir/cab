@@ -225,6 +225,19 @@
             <span>Where are you going?</span>
             <span class="bh-search-action"><ion-icon name="arrow-forward-outline" aria-hidden="true"></ion-icon></span>
           </button>
+          <!-- Client item 1: suggested carpools (admin settings decide how near, how soon and how many) -->
+          <div class="bh-cp" *ngIf="carpoolSuggestions?.results?.length">
+            <h2 class="bh-cp-head">{{ carpoolSuggestions!.kind === 'near' ? 'Carpools near you' : 'Leaving soon' + (city ? ' in ' + city.name : '') }}</h2>
+            <button class="bh-cp-card" type="button" *ngFor="let s of carpoolSuggestions!.results" (click)="openSuggestion(s.id)">
+              <span class="bh-cp-time"><b>{{ cpClock(s.departs_at) }}</b><small>{{ cpDay(s.departs_at) }}</small></span>
+              <span class="bh-cp-route">
+                <span class="bh-cp-ell">{{ s.start.name }}</span>
+                <span class="bh-cp-ell bh-cp-to">to {{ s.end.name }}</span>
+                <small *ngIf="s.distance_m !== null">Passes {{ cpDistance(s.distance_m) }} from you</small>
+              </span>
+              <span class="bh-cp-meta"><b>{{ s.is_free ? 'Free' : '₹' + s.price_per_seat }}</b><small>{{ s.seats_free }} {{ s.seats_free === 1 ? 'seat' : 'seats' }}</small></span>
+            </button>
+          </div>
         </section>
       </div>
 

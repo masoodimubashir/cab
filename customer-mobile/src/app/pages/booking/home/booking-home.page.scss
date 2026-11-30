@@ -1421,3 +1421,32 @@
 }
 @media (max-width: 360px) { .bh-nearby-driver { gap: 10px; } .bh-nearby-vehicle { flex-basis: 66px; width: 66px; > img { height: 54px; } } .bh-nearby-card-body h3 { font-size: 14px; } .bh-nearby-distance { max-width: 70px; strong { font-size: 10px; } } }
 .bh-nearby-empty { padding: 20px; border-radius: 16px; background: #f2f6f8; color: #57677c; font-size: 14px; }
+
+/* Client item 1: suggested carpools under Find a carpool (carpool panel only) */
+.bh-cp { margin-top: 18px; }
+.bh-cp-head { margin: 0 0 10px; font-size: 15px; font-weight: 750; letter-spacing: -.2px; color: var(--home-ink); }
+.bh-cp-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--home-line);
+  border-radius: 16px;
+  background: #fff;
+  text-align: left;
+  color: var(--home-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.bh-cp-card:active { background: #f6f8fa; }
+.bh-cp-time, .bh-cp-meta { flex: none; display: grid; gap: 2px; }
+.bh-cp-time { min-width: 62px; }
+.bh-cp-meta { text-align: right; }
+.bh-cp-time b, .bh-cp-meta b { font-size: 14px; font-weight: 750; }
+.bh-cp-time small, .bh-cp-meta small, .bh-cp-route small { font-size: 12px; color: var(--home-muted); }
+.bh-cp-route { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: 13.5px; font-weight: 650; }
+.bh-cp-ell { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.bh-cp-to { font-weight: 500; color: #3d4b5f; }
+.bh-cp-route small { margin-top: 3px; color: #087f50; font-weight: 600; }

@@ -39,6 +39,8 @@ import {
 } from '../booking.service';
 import { City, RideMode, ServiceTile, TripScope } from '../booking.models';
 import { CarpoolApiService } from '../../carpool/carpool-api.service';
+import { CarpoolSuggestions } from '../../carpool/carpool.models';
+import { clock, dayOf, distanceLabel } from '../../carpool/rider/rider-format';
 import { environment } from '../../../../environments/environment';
 import { NearbyHomeCar, NearbyCarGroup, groupNearbyCars, NearbyRoadDistances, carName, carImage } from './nearby-cars';
 
@@ -290,12 +292,36 @@ export class BookingHomePage implements OnInit, ViewWillEnter, ViewDidEnter, Vie
     this.setBookingSheetExpanded(true);
     this.carpoolPicked = true;
     this.resetBookingScroll();
+    this.loadCarpoolSuggestions();
     this.cdr.markForCheck();
   }
 
   openCarpool(): void {
     void this.router.navigate(['/carpool/search']);
   }
+
+  /**
+   * Client item 1: carpools to suggest under Find a carpool, from where the rider is now. The server decides
+   * which (route passes near, else the soonest in the city) from the admin settings. Hidden without a location.
+   */
+  carpoolSuggestions: CarpoolSuggestions | null = null;
+
+  private loadCarpoolSuggestions(): void {
+    const at = this.currentCoords ?? this.catalogFix;
+    if (!at) return;
+    this.carpool.suggestions(at.lat, at.lng, this.city?.id ?? null).subscribe({
+      next: (s) => { this.carpoolSuggestions = s; this.cdr.markForCheck(); },
+      error: () => { this.carpoolSuggestions = null; this.cdr.markForCheck(); },
+    });
+  }
+
+  openSuggestion(id: number): void {
+    void this.router.navigate(['/carpool/ride', id]);
+  }
+
+  cpClock(iso: string): string { return clock(iso); }
+  cpDay(iso: string): string { return dayOf(iso); }
+  cpDistance(m: number): string { return distanceLabel(m); }
 
   private bannerRealtimeUnsub: (() => void) | null = null;
   private bannerPollSub?: Subscription;
@@ -932,6 +958,7 @@ export class BookingHomePage implements OnInit, ViewWillEnter, ViewDidEnter, Vie
         this.city = activeCity;
         this.locationPermissionNeeded = false;
         this.booking.setCity(activeCity.id);
+        if (this.carpoolPicked) this.loadCarpoolSuggestions();
         this.catalog = catalogData;
         const userId = this.auth.getUser()?.id;
         if (userId) this.booking.homeLocation = { userId, city: activeCity, catalog: catalogData, fix: { ...fix } };

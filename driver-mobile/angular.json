@@ -111,6 +111,9 @@
             "development": {
               "buildTarget": "app:build:development"
             },
+            "carpooltest": {
+              "buildTarget": "app:build:carpooltest"
+            },
             "ci": {
               "progress": false
             },
