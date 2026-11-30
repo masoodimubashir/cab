@@ -160,6 +160,8 @@ class PaymentReconciliationService
                     // balance paid after the fact.
                     if ($trip->status === 'COMPLETED') {
                         app(BookingPaymentService::class)->settleTrip($trip);
+                        // A cash ride's balance paid in the app goes to the driver's payout.
+                        app(CommissionSettlementService::class)->creditLateCashBalance($trip, $locked);
                     }
                     try {
                         app(InvoiceGeneratorService::class)->generateForTrip($trip);

@@ -120,8 +120,8 @@
           <span>Your driver is almost here — this ride can no longer be cancelled.</span>
         </p>
 
-        <!-- Coupon -->
-        <div class="info-card coupon-card" *ngIf="canPayNow">
+        <!-- Coupon: only while booking. It is applied once, to the whole fare. -->
+        <div class="info-card coupon-card" *ngIf="canPayNow && isPrepaying">
           <span class="card-label">Have a coupon?</span>
           <div class="coupon-row">
             <ion-icon name="gift-outline" class="coupon-icon" aria-hidden="true"></ion-icon>
@@ -150,13 +150,22 @@
 
         <div class="pay-bar" *ngIf="canPayNow">
           <div class="pay-bar-info">
-            <span class="pay-bar-label">{{ isPrepaying ? 'Pay to confirm' : 'Remaining balance' }}</span>
+            <span class="pay-bar-label">{{ isPrepaying ? (couponPreview ? 'Fare after coupon' : 'Fare') : 'Remaining balance' }}</span>
             <span class="pay-bar-amount">₹{{ payableAmount }}</span>
           </div>
           <button class="pay-bar-btn dc-press" (click)="pay()">
             <ion-icon name="card-outline"></ion-icon>
-            <span>Pay now</span>
+            <span>{{ isPrepaying ? 'Choose how to pay' : 'Pay now' }}</span>
           </button>
+        </div>
+
+        <!-- Cash ride: the rest goes to the driver in cash. The driver confirms it. -->
+        <div class="info-card cash-due-card" *ngIf="cashToDriver">
+          <ion-icon name="cash-outline" class="cash-due-icon" aria-hidden="true"></ion-icon>
+          <div>
+            <strong>Pay ₹{{ paymentDue?.amount }} cash to your driver</strong>
+            <span>Your driver will confirm when they receive it.</span>
+          </div>
         </div>
 
         <!-- Completed: rating -->
@@ -397,7 +406,9 @@
 
   <app-payment-method-modal
     [open]="payModalOpen"
-    [amount]="payableAmount"
+    [amount]="sheetFare"
+    [discount]="couponPreview?.discount ?? 0"
+    [hideCash]="!isPrepaying"
     title="How would you like to pay?"
     (select)="onPrivatePayMethod($event)"
     (dismiss)="payModalOpen = false">

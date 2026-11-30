@@ -15,11 +15,40 @@
   </div>
 
   <!-- The only thing on this screen that needs the driver to do anything. -->
-  <div class="balance" *ngIf="hasBalance">
+  <div class="balance" *ngIf="hasBalance && !isCashBalance">
     <ion-icon name="card-outline" aria-hidden="true"></ion-icon>
     <div>
       <strong>₹{{ balanceDue | number:'1.0-2' }} left to pay</strong>
       <span>The ride came to more than the rider prepaid. They pay it in their app — never in cash.</span>
+    </div>
+  </div>
+
+  <!-- Cash ride: the driver confirms the cash. Nobody else can. -->
+  <div class="cash-collect" *ngIf="isCashBalance">
+    <ng-container *ngIf="cashOutcome === 'pending'">
+      <div class="balance">
+        <ion-icon name="cash-outline" aria-hidden="true"></ion-icon>
+        <div>
+          <strong>Collect ₹{{ balanceDue | number:'1.0-2' }} cash</strong>
+          <span>Tap "Cash received" once the rider has paid you.</span>
+        </div>
+      </div>
+      <ion-button expand="block" color="success" class="ion-margin-top" [disabled]="cashBusy" (click)="confirmCashReceived()">
+        Cash received
+      </ion-button>
+      <ion-button expand="block" fill="outline" color="medium" [disabled]="cashBusy" (click)="letRiderPayOnline()">
+        Customer will pay online
+      </ion-button>
+      <p class="cash-error" *ngIf="cashError">{{ cashError }}</p>
+    </ng-container>
+
+    <div class="cash-done" *ngIf="cashOutcome === 'received'">
+      <ion-icon name="checkmark-circle" aria-hidden="true"></ion-icon>
+      <span>Cash received. The ride is paid.</span>
+    </div>
+    <div class="cash-done" *ngIf="cashOutcome === 'online'">
+      <ion-icon name="phone-portrait-outline" aria-hidden="true"></ion-icon>
+      <span>The rider can now pay ₹{{ balanceDue | number:'1.0-2' }} in their app.</span>
     </div>
   </div>
 
@@ -45,7 +74,7 @@
     </p>
   </ion-text>
 
-  <ion-button expand="block" color="primary" class="ion-margin-top" (click)="done()">
+  <ion-button expand="block" color="primary" class="ion-margin-top" [disabled]="!canClose" (click)="done()">
     Done
   </ion-button>
 </ion-content>

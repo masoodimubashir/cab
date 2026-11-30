@@ -1021,12 +1021,8 @@ class TripsController extends Controller
      */
     private function balanceDue(Trip $trip): float
     {
-        $paid = (float) \App\Models\Payment::query()
-            ->where('trip_id', $trip->id)
-            ->whereIn('status', ['SUCCESS', 'REFUNDED'])
-            ->sum('amount');
-
-        return round(max(0.0, (float) ($trip->final_fare ?? 0) - $paid), 2);
+        // Coupons count as paid, the same rule the rider's screen uses.
+        return app(\App\Services\TripBalanceService::class)->due($trip);
     }
 
     /**

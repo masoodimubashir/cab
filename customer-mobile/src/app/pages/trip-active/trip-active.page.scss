@@ -221,6 +221,8 @@
     input {
       flex: 1; min-width: 0; padding: 11px 12px; border: 1.5px solid var(--dc-hairline, #EEF0F2);
       border-radius: var(--dc-r-md, 14px); font-size: 14px; font-weight: 600; color: var(--dc-ink, #0D1B2A); outline: none;
+      // Stay white on phones in dark mode (the browser would paint it grey).
+      background: var(--dc-surface, #fff); color-scheme: light;
       transition: border-color 0.18s ease;
       &:focus { border-color: var(--dc-green, #12B35B); }
       &::placeholder { color: #B6BDC6; }
@@ -267,6 +269,7 @@
     width: 100%; border: 1.5px solid var(--dc-hairline, #EEF0F2); border-radius: var(--dc-r-md, 14px); padding: 10px;
     font-size: 14px; font-weight: 500; outline: none; resize: none; margin-bottom: 12px;
     color: var(--dc-ink, #0D1B2A);
+    background: var(--dc-surface, #fff); color-scheme: light;
     transition: border-color 0.18s ease;
     &:focus { border-color: var(--dc-green, #12B35B); }
   }
@@ -335,8 +338,20 @@
     background: var(--dc-green, #12B35B); color: #fff;
     font-size: 16px; font-weight: 800; cursor: pointer;
     box-shadow: 0 8px 22px rgba(18, 179, 91, 0.3);
+    // "Choose how to pay" must fit beside the fare on a 375px phone.
+    white-space: nowrap; min-width: 0; padding: 0 16px; font-size: 15px;
     ion-icon { font-size: 20px; }
   }
+}
+
+/* Cash ride after drop-off: tells the rider what to hand the driver. */
+.cash-due-card {
+  display: flex; align-items: center; gap: 12px;
+
+  .cash-due-icon { flex: 0 0 28px; font-size: 28px; color: var(--dc-green, #12B35B); }
+  div { display: flex; flex-direction: column; gap: 2px; }
+  strong { font-size: 17px; font-weight: 800; color: var(--dc-ink, #0D1B2A); }
+  span { font-size: 13px; color: var(--dc-ink-faint, #9AA3AE); }
 }
 
 /* ─────────────────────────────────────────────────────────────────
@@ -448,6 +463,7 @@
       font-weight: 600;
       outline: none;
       color: var(--dc-ink, #0D1B2A);
+      background: var(--dc-surface, #fff); color-scheme: light;
       margin-bottom: 20px;
       transition: border-color 0.18s ease;
       &:focus { border-color: var(--dc-green, #12B35B); }

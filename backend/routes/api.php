@@ -190,6 +190,11 @@ Route::middleware(['auth:sanctum', 'role:driver'])->group(function () {
     Route::post('/trips/{trip}/driver-cancel', [TripsController::class, 'driverCancel']);
     Route::post('/drivers/trips/{trip}/cancel', [TripsController::class, 'driverCancel']);
 
+    // Cash ride, after drop-off: only the driver confirms the cash, or lets the
+    // rider pay the rest in the app instead.
+    Route::post('/trips/{trip}/cash-received', [PaymentsController::class, 'driverCashReceived'])->middleware('idempotent');
+    Route::post('/trips/{trip}/cash-pay-online', [PaymentsController::class, 'driverCashPayOnline'])->middleware('idempotent');
+
     // Shared-departure manifest: read + per-seat board / no-show.
     Route::get('/trips/{trip}/manifest', [DriverManifestController::class, 'show']);
     Route::post('/trips/{trip}/seat-reservations/{reservation}/board', [DriverManifestController::class, 'board']);

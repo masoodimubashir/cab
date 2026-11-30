@@ -19,6 +19,8 @@ class PaymentsController extends Controller
     /** Approved phases in which upfront payment is allowed. */
     private const PREPAY_STATUSES = ['PAYMENT_PENDING', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE_PICKUP', 'ARRIVED_PICKUP'];
 
+    private const COUPON_AT_BOOKING_ONLY = 'Coupons can only be added when booking.';
+
     /**
      * Validate a typed coupon against this trip and return the discount it
      * would apply to `final_fare` (or upfront quoted fare). Read-only — does not mark the coupon used.
@@ -35,11 +37,12 @@ class PaymentsController extends Controller
         }
 
         $prepay = $trip->driver_id && in_array($trip->status, self::PREPAY_STATUSES, true);
-        if (!$prepay && $trip->status !== 'COMPLETED') {
+        if (!$prepay) {
+            // A coupon is applied once, at booking, to the whole fare.
             return response()->json([
-                'message' => $this->prepaymentsEnabled()
-                    ? 'Driver approval is required before applying a coupon.'
-                    : 'Trip must be completed before applying a coupon.',
+                'message' => $trip->status === 'COMPLETED'
+                    ? self::COUPON_AT_BOOKING_ONLY
+                    : 'Driver approval is required before applying a coupon.',
             ], 409);
         }
 
@@ -111,6 +114,13 @@ class PaymentsController extends Controller
             return response()->json(['message' => 'Final fare not available.'], 422);
         }
 
+        // After a cash ride the rest is cash to the driver. The rider may pay it
+        // in the app only once the driver taps "Customer will pay online".
+        $balances = app(\App\Services\TripBalanceService::class);
+        if ($balances->cashOwedToDriver($trip)) {
+            return response()->json(['message' => 'Please pay the rest in cash to your driver.'], 409);
+        }
+
         // Server-side guard: only accept a method the city + driver actually
         // allow (same rule the customer screen shows). Never trust the client.
         if (!in_array('razorpay', $paymentModeService->allowedForTrip($trip), true)) {
@@ -124,6 +134,10 @@ class PaymentsController extends Controller
             // by method — has to be known here, not at the payment screen.
             'payment_method' => ['nullable', 'string', 'max:32'],
         ]);
+
+        if (!empty($data['coupon_title']) && !$prepay) {
+            return response()->json(['message' => self::COUPON_AT_BOOKING_ONLY], 422);
+        }
 
         $couponAssignmentId = null;
         $discountAmount = null;
@@ -153,10 +167,8 @@ class PaymentsController extends Controller
         // the post-ride call bills only the shortfall over the prepayment.
         // Fare only — the gateway fee on an earlier capture paid Razorpay, not
         // the ride, so it must not count against what's still owed on the fare.
-        $alreadyPaid = (float) Payment::query()
-            ->where('trip_id', $trip->id)
-            ->whereIn('status', ['SUCCESS', 'REFUNDED'])
-            ->sum(DB::raw('amount - COALESCE(gateway_fee_amount, 0)'));
+        // A coupon used at booking counts as paid too.
+        $alreadyPaid = $balances->paidTowardFare($trip);
         $payableAmount = round($payableAmount - $alreadyPaid, 2);
 
         // Who bears the gateway fee depends on the ride mode. This endpoint pays
@@ -187,11 +199,10 @@ class PaymentsController extends Controller
 
         $receipt = 'trip_' . $trip->id . '_' . now()->format('YmdHis');
 
-        return DB::transaction(function () use ($trip, $amountPaise, $payableAmount, $chargeAmount, $customerFeeAmount, $operatorFeeAmount, $methodGroup, $couponAssignmentId, $discountAmount, $receipt, $razorpayService, $prepay, $alreadyPaid) {
+        return DB::transaction(function () use ($trip, $amountPaise, $payableAmount, $chargeAmount, $customerFeeAmount, $operatorFeeAmount, $methodGroup, $couponAssignmentId, $discountAmount, $receipt, $razorpayService, $prepay, $alreadyPaid, $balances) {
             $trip = Trip::query()->lockForUpdate()->findOrFail($trip->id);
             abort_unless(($trip->driver_id && in_array($trip->status, self::PREPAY_STATUSES, true)) || $trip->status === 'COMPLETED', 409, 'Trip is no longer payable.');
-            $currentPaid = (float) Payment::query()->where('trip_id', $trip->id)->whereIn('status', ['SUCCESS', 'REFUNDED'])
-                ->sum(DB::raw('amount - COALESCE(gateway_fee_amount, 0)'));
+            $currentPaid = $balances->paidTowardFare($trip);
             abort_unless(round($currentPaid, 2) === round($alreadyPaid, 2), 409, 'Payment changed. Refresh before paying again.');
             // Reuse an abandoned checkout for this trip rather than piling up
             // rows; a settled payment is never touched (there may now be several
@@ -426,6 +437,8 @@ class PaymentsController extends Controller
             // settles immediately. Idempotent, and skips anything already split.
             if ($trip->status === 'COMPLETED') {
                 app(\App\Services\BookingPaymentService::class)->settleTrip($trip);
+                // A cash ride's balance paid in the app goes to the driver's payout.
+                app(\App\Services\CommissionSettlementService::class)->creditLateCashBalance($trip->fresh(), $payment);
             }
 
             try {
@@ -452,78 +465,84 @@ class PaymentsController extends Controller
         $payment->forceFill(['checkout_replaced_at' => now()])->save();
     }
 
-    public function payCash(Request $request, Trip $trip, CouponService $couponService, PaymentModeService $paymentModeService)
+    /**
+     * The rider can no longer mark cash as paid: after a cash ride the DRIVER
+     * confirms it (driverCashReceived). Kept so an old app gets a clear answer.
+     */
+    public function payCash(Request $request, Trip $trip)
     {
-        $user = $request->user();
-        if ($trip->customer_id !== $user->id) {
+        if ($trip->customer_id !== $request->user()->id) {
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
+        return response()->json(['message' => 'Your driver confirms cash payments.'], 403);
+    }
+
+    /**
+     * Driver: "Cash received". Records the cash the rider handed over for what
+     * was still owed on a finished ride. Only the trip's own driver can do it,
+     * and only for a ride that is not an online ride. Safe to tap twice.
+     */
+    public function driverCashReceived(Request $request, Trip $trip, \App\Services\TripBalanceService $balances)
+    {
+        if ($trip->driver_id !== $request->user()->id) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
         if ($trip->status !== 'COMPLETED') {
-            return response()->json(['message' => 'Trip must be completed before payment.'], 409);
+            return response()->json(['message' => 'The ride is not finished yet.'], 409);
+        }
+        if (strtolower((string) $trip->payment_method) === 'razorpay') {
+            return response()->json(['message' => 'This ride is paid in the app, not in cash.'], 409);
         }
 
-        if ($trip->final_fare === null || (float) $trip->final_fare <= 0) {
-            return response()->json(['message' => 'Final fare not available.'], 422);
-        }
+        return DB::transaction(function () use ($trip, $balances) {
+            $trip = Trip::query()->lockForUpdate()->findOrFail($trip->id);
+            $existing = Payment::query()->where('trip_id', $trip->id)
+                ->where('method', 'CASH')->where('provider', 'NONE')->where('status', 'SUCCESS')
+                ->whereNull('cash_deposit_amount')->latest('id')->first();
 
-        // Server-side guard: only accept a method the city + driver actually
-        // allow (same rule the customer screen shows). Never trust the client.
-        if (!in_array('cash', $paymentModeService->allowedForTrip($trip), true)) {
-            return response()->json(['message' => 'Cash is not available for this trip.'], 422);
-        }
-
-        $data = $request->validate([
-            'coupon_title' => ['nullable', 'string', 'max:128'],
-        ]);
-
-        $couponAssignmentId = null;
-        $discountAmount = null;
-        $payableAmount = (float) $trip->final_fare;
-
-        if (!empty($data['coupon_title'])) {
-            $result = $couponService->resolveForUser(
-                code: $data['coupon_title'],
-                userId: (int) $user->id,
-                cityId: (int) $trip->city_id,
-                baseAmount: (float) $trip->final_fare,
-                cityVehicleTypeId: $trip->city_vehicle_type_id ? (int) $trip->city_vehicle_type_id : null,
-                pickupLat: $trip->pickup_lat !== null ? (float) $trip->pickup_lat : null,
-                pickupLng: $trip->pickup_lng !== null ? (float) $trip->pickup_lng : null,
-                dropLat: $trip->drop_lat !== null ? (float) $trip->drop_lat : null,
-                dropLng: $trip->drop_lng !== null ? (float) $trip->drop_lng : null,
-            );
-            if (!$result['ok']) {
-                return response()->json(['message' => $result['error']], 422);
+            $due = $balances->due($trip);
+            if ($due <= 0) {
+                return $existing
+                    ? response()->json(['payment' => $existing])
+                    : response()->json(['message' => 'Nothing is left to collect on this ride.'], 409);
             }
-            $couponAssignmentId = (int) $result['assignment']->id;
-            $discountAmount = (float) $result['discount'];
-            $payableAmount = (float) $result['final_amount'];
-        }
 
-        return DB::transaction(function () use ($trip, $payableAmount, $couponAssignmentId, $discountAmount) {
-            Trip::query()->whereKey($trip->id)->lockForUpdate()->firstOrFail();
-            $onlinePaid = Payment::query()->where('trip_id', $trip->id)->where('status', 'SUCCESS')
-                ->where('provider', 'RAZORPAY')->get()
-                ->sum(fn ($p) => max(0, (float) $p->amount - (float) $p->gateway_fee_amount));
-            $payment = Payment::query()->updateOrCreate(
-                ['trip_id' => $trip->id, 'method' => 'CASH', 'provider' => 'NONE'],
-                [
-                    'method' => 'CASH',
-                    'provider' => 'NONE',
-                    'status' => 'SUCCESS',
-                    'amount' => max(0, round($payableAmount - $onlinePaid, 2)),
-                    'currency' => 'INR',
-                    'paid_at' => now(),
-                    'coupon_assignment_id' => $couponAssignmentId,
-                    'discount_amount' => $discountAmount,
-                ]
-            );
-
-            $this->markCouponRedeemed($payment, $trip);
+            $payment = Payment::query()->create([
+                'trip_id' => $trip->id,
+                'method' => 'CASH',
+                'provider' => 'NONE',
+                'status' => 'SUCCESS',
+                'amount' => $due,
+                'currency' => 'INR',
+                'paid_at' => now(),
+            ]);
 
             return response()->json(['payment' => $payment]);
         });
+    }
+
+    /**
+     * Driver: "Customer will pay online". The rider of a finished cash ride had
+     * no cash, so they may now pay what is left in the app.
+     */
+    public function driverCashPayOnline(Request $request, Trip $trip, \App\Services\TripBalanceService $balances)
+    {
+        if ($trip->driver_id !== $request->user()->id) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+        if ($trip->status !== 'COMPLETED' || !$balances->isCashRide($trip)) {
+            return response()->json(['message' => 'Only a finished cash ride can be switched to online payment.'], 409);
+        }
+        if ($balances->due($trip) <= 0) {
+            return response()->json(['message' => 'Nothing is left to collect on this ride.'], 409);
+        }
+
+        if ($trip->cash_balance_online_at === null) {
+            $trip->forceFill(['cash_balance_online_at' => now()])->save();
+        }
+
+        return response()->json(['trip_id' => $trip->id, 'cash_balance_online_at' => $trip->cash_balance_online_at]);
     }
 
     /**
@@ -533,7 +552,7 @@ class PaymentsController extends Controller
      * completion (the operator's commission is taken from the driver's wallet,
      * not from this money). A 0% operator deposit means nothing is charged online.
      */
-    public function payCashDeposit(Request $request, Trip $trip, RazorpayService $razorpayService, PaymentModeService $paymentModeService)
+    public function payCashDeposit(Request $request, Trip $trip, RazorpayService $razorpayService, PaymentModeService $paymentModeService, CouponService $couponService)
     {
         $user = $request->user();
         if ($trip->customer_id !== $user->id) {
@@ -551,7 +570,12 @@ class PaymentsController extends Controller
             return response()->json(['message' => 'Cash is not available for this trip.'], 422);
         }
 
-        return DB::transaction(function () use ($trip, $razorpayService) {
+        $data = $request->validate([
+            'coupon_title' => ['nullable', 'string', 'max:128'],
+        ]);
+        $user = $request->user();
+
+        return DB::transaction(function () use ($trip, $razorpayService, $couponService, $data, $user) {
             $trip = Trip::query()->lockForUpdate()->findOrFail($trip->id);
             abort_unless($trip->driver_id && in_array($trip->status, self::PREPAY_STATUSES, true), 409, 'Trip is no longer payable.');
             $fare = (float) ($trip->final_fare ?? $trip->estimated_fare ?? 0);
@@ -559,9 +583,33 @@ class PaymentsController extends Controller
                 return response()->json(['message' => 'Fare not available yet.'], 422);
             }
 
+            // A coupon comes off the whole fare. The deposit stays a share of the
+            // full fare; the coupon reduces the cash owed to the driver, and the
+            // operator reimburses the driver for it at completion.
+            $couponAssignmentId = null;
+            $discount = 0.0;
+            if (!empty($data['coupon_title'])) {
+                $result = $couponService->resolveForUser(
+                    code: $data['coupon_title'],
+                    userId: (int) $user->id,
+                    cityId: (int) $trip->city_id,
+                    baseAmount: $fare,
+                    cityVehicleTypeId: $trip->city_vehicle_type_id ? (int) $trip->city_vehicle_type_id : null,
+                    pickupLat: $trip->pickup_lat !== null ? (float) $trip->pickup_lat : null,
+                    pickupLng: $trip->pickup_lng !== null ? (float) $trip->pickup_lng : null,
+                    dropLat: $trip->drop_lat !== null ? (float) $trip->drop_lat : null,
+                    dropLng: $trip->drop_lng !== null ? (float) $trip->drop_lng : null,
+                );
+                if (!$result['ok']) {
+                    return response()->json(['message' => $result['error']], 422);
+                }
+                $couponAssignmentId = (int) $result['assignment']->id;
+                $discount = (float) $result['discount'];
+            }
+
             $quote = app(\App\Services\CashDepositService::class)->quote($fare);
-            $deposit = $quote['deposit'];
-            $balance = $quote['balance'];
+            $deposit = min($quote['deposit'], round($fare - $discount, 2));
+            $balance = round(max(0.0, $fare - $deposit - $discount), 2);
 
             $captured = (float) Payment::query()->where('trip_id', $trip->id)->where('status', 'SUCCESS')
                 ->sum(DB::raw('amount - COALESCE(gateway_fee_amount, 0)'));
@@ -569,7 +617,8 @@ class PaymentsController extends Controller
                 ->where('method', 'CASH')->whereNotNull('cash_deposit_amount')->exists();
             if ($depositPaid || ($captured >= $deposit && $captured > 0)) {
                 app(\App\Services\BookingConfirmationService::class)->confirmIfReady($trip);
-                return response()->json(['deposit_required' => false, 'cash_balance_due' => max(0, $fare - $captured)]);
+                return response()->json(['deposit_required' => false,
+                    'cash_balance_due' => app(\App\Services\TripBalanceService::class)->due($trip)]);
             }
             $onlineCheckouts = Payment::query()->where('trip_id', $trip->id)->where('status', 'PENDING')
                 ->whereNull('checkout_replaced_at')->where('method', '!=', 'CASH')
@@ -586,6 +635,24 @@ class PaymentsController extends Controller
 
             // A 0% operator deposit means nothing is collected online — pure cash ride.
             if ($deposit <= 0) {
+                if ($couponAssignmentId) {
+                    // Nothing to charge, but the coupon still has to be recorded and
+                    // used up, so it lowers the cash owed and the driver is reimbursed.
+                    $couponRow = Payment::query()->create([
+                        'trip_id' => $trip->id,
+                        'method' => 'CASH',
+                        'provider' => 'NONE',
+                        'status' => 'SUCCESS',
+                        'amount' => 0,
+                        'cash_deposit_amount' => 0,
+                        'cash_balance_due' => $balance,
+                        'currency' => 'INR',
+                        'paid_at' => now(),
+                        'coupon_assignment_id' => $couponAssignmentId,
+                        'discount_amount' => $discount,
+                    ]);
+                    $this->markCouponRedeemed($couponRow, $trip);
+                }
                 app(\App\Services\BookingConfirmationService::class)->confirmIfReady($trip);
                 return response()->json([
                     'deposit_required' => false,
@@ -607,9 +674,17 @@ class PaymentsController extends Controller
                 ->latest('id')
                 ->first();
 
+            // A different coupon (or none) means a different checkout: retire the old one.
+            if ($payment && $payment->razorpay_order_id
+                && ((int) $payment->coupon_assignment_id !== (int) $couponAssignmentId || (float) $payment->amount !== (float) $deposit)) {
+                $this->replaceUnpaidCheckout($payment, $razorpayService);
+                $payment = null;
+            }
+
             if ($payment && $payment->razorpay_order_id) {
                 return response()->json(['payment' => $payment, 'deposit_required' => true,
-                    'breakdown' => ['fare' => $fare, 'deposit' => (float) $payment->amount, 'cash_balance_due' => (float) $payment->cash_balance_due],
+                    'breakdown' => ['fare' => $fare, 'deposit' => (float) $payment->amount, 'discount' => (float) $payment->discount_amount,
+                        'cash_balance_due' => (float) $payment->cash_balance_due],
                     'razorpay' => ['key_id' => env('RAZORPAY_KEY_ID'), 'order_id' => $payment->razorpay_order_id,
                         'amount_paise' => (int) round((float) $payment->amount * 100), 'currency' => $payment->currency],
                 ]);
@@ -635,6 +710,8 @@ class PaymentsController extends Controller
                 'razorpay_payment_id' => null,
                 'razorpay_order_id' => null,
                 'provider_response' => null,
+                'coupon_assignment_id' => $couponAssignmentId,
+                'discount_amount' => $discount > 0 ? $discount : null,
                 // Settles at completion (deposit → driver), like any booking prepay.
                 'settlement_mode' => $this->prepaymentsEnabled() ? Payment::SETTLE_BOOKING : null,
             ];
@@ -659,6 +736,7 @@ class PaymentsController extends Controller
                 'breakdown' => [
                     'fare' => $fare,
                     'deposit' => $deposit,
+                    'discount' => $discount,
                     'cash_balance_due' => $balance,
                 ],
                 'razorpay' => [

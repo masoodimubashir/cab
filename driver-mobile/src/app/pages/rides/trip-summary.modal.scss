@@ -29,6 +29,24 @@
 }
 
 /* Balance the rider still owes — the one actionable thing on this sheet. */
+.cash-collect {
+  .cash-error { margin: 8px 0 0; font-size: 0.8rem; font-weight: 600; color: #b42318; }
+}
+
+.cash-done {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: #dcfce7;
+  border-radius: 14px;
+  color: #166534;
+  font-size: 0.9rem;
+  font-weight: 700;
+  ion-icon { font-size: 22px; flex-shrink: 0; }
+}
+
 .balance {
   display: flex;
   align-items: flex-start;

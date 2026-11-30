@@ -142,7 +142,9 @@ export class TripActivePage implements OnInit, OnDestroy {
   // What the server says is still owed on this trip, and whether it's payable
   // yet. `prepay` means the ride hasn't run — the rider is paying up front.
   // Keep checkout closed until the API confirms a payable balance.
-  paymentDue: { amount: number; payable: boolean; prepay: boolean } | null = null;
+  // `cash_to_driver`: a finished cash ride whose rest is owed to the driver in
+  // cash. Only the driver confirms it, so the rider gets no Pay now button.
+  paymentDue: { amount: number; payable: boolean; prepay: boolean; cash_to_driver?: boolean } | null = null;
   // Per-city "Vehicle make & model" toggle (default ON). When false, the rider
   // sees only the number plate — the make/model line is hidden.
   showVehicleMakeModel = true;
@@ -363,7 +365,8 @@ export class TripActivePage implements OnInit, OnDestroy {
       case 'COMPLETED':
         return shuttle
           ? { title: 'Shuttle trip complete', sub: 'Thanks for riding.' }
-          : { title: 'Trip complete', sub: this.canPayNow ? 'A balance remains on this ride.'
+          : { title: 'Trip complete', sub: this.cashToDriver ? `Pay ₹${this.paymentDue?.amount} cash to your driver.`
+              : this.canPayNow ? 'A balance remains on this ride.'
               : this.paymentDue?.amount === 0 ? 'Nothing left to pay. You can rate your ride.'
               : 'Checking your final balance.' };
       case 'CANCELLED':
@@ -562,6 +565,16 @@ export class TripActivePage implements OnInit, OnDestroy {
    */
   get isPrepaying(): boolean {
     return !!this.paymentDue?.prepay;
+  }
+
+  /** Finished cash ride with cash still owed to the driver (no app payment). */
+  get cashToDriver(): boolean {
+    return this.isCompleted() && !!this.paymentDue?.cash_to_driver && (this.paymentDue?.amount ?? 0) > 0;
+  }
+
+  /** The fare before any coupon; the payment sheet takes the coupon off itself. */
+  get sheetFare(): number | null {
+    return this.paymentDue?.amount ?? this.trip?.final_fare ?? null;
   }
 
   async applyCoupon(): Promise<void> {
@@ -1377,11 +1390,9 @@ export class TripActivePage implements OnInit, OnDestroy {
     this.payModalOpen = false;
     if (!this.canPayNow) return;
     if (method === 'cash') {
+      // After the ride, cash is confirmed by the driver, never by the rider.
       if (this.isCompleted()) {
-        this.api.post(`/trips/${this.tripId}/pay/cash`, {}).subscribe({
-          next: () => this.refresh(),
-          error: (err) => { this.toastCtrl.create({ message: err?.error?.message || 'Could not record cash payment.', duration: 2500 }).then(t => t.present()); },
-        });
+        this.toastCtrl.create({ message: 'Your driver confirms cash payments.', duration: 2500 }).then(t => t.present());
         return;
       }
       void this.doPayCashDeposit();

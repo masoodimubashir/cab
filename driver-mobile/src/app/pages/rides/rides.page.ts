@@ -735,7 +735,7 @@ export class RidesPage implements OnDestroy {
     ];
     const alert = await this.alertCtrl.create({
       header: 'Anything to add?',
-      message: 'Leave blank if not. The rider pays any extra online — never in cash.',
+      message: 'Leave blank if not. Any extra is added to what the rider still owes.',
       inputs,
       buttons: [
         { text: 'Back', role: 'cancel' },
@@ -770,6 +770,11 @@ export class RidesPage implements OnDestroy {
       },
       breakpoints: [0, 0.7, 1],
       initialBreakpoint: 0.7,
+      // A cash ride with cash still owed must be closed with "Done", which
+      // waits for the driver to say what happened to the cash.
+      ...(this.balanceDue > 0 && String(this.completionBreakdown?.['payment_method'] ?? this.lastTrip?.['payment_method'] ?? '').toLowerCase() === 'cash'
+        ? { backdropDismiss: false, canDismiss: async (_data: unknown, role?: string) => role !== 'gesture' && role !== 'backdrop' }
+        : {}),
     });
     await modal.present();
     await modal.onDidDismiss();

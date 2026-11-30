@@ -1447,9 +1447,12 @@ class Module1AcceptRejectAndTimeoutTest extends TestCase
         $this->postJson("/api/trips/{$trip->id}/pay/cash-deposit")->assertOk()
             ->assertJsonPath('deposit_required', false);
         $trip->update(['status' => 'COMPLETED']);
-        $this->postJson("/api/trips/{$trip->id}/pay/cash")->assertOk()->assertJsonPath('payment.amount', 120);
+        // The rider cannot record the cash; the driver confirms it.
+        $this->postJson("/api/trips/{$trip->id}/pay/cash")->assertStatus(403);
+        Sanctum::actingAs(User::query()->findOrFail($trip->driver_id), ['act-as:driver']);
+        $this->postJson("/api/trips/{$trip->id}/cash-received")->assertOk()->assertJsonPath('payment.amount', 120);
         $this->assertDatabaseHas('payments', ['trip_id' => $trip->id, 'razorpay_payment_id' => 'pay_cash_deposit', 'amount' => 30]);
-        $this->postJson("/api/trips/{$trip->id}/pay/cash")->assertOk();
+        $this->postJson("/api/trips/{$trip->id}/cash-received")->assertOk();
         $this->assertEquals(2, \App\Models\Payment::where('trip_id', $trip->id)->count());
     }
 

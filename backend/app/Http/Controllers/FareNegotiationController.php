@@ -211,7 +211,7 @@ class FareNegotiationController extends Controller
      *
      * Driver approval unlocks upfront payment; any remaining balance is due at completion.
      *
-     * @return array{amount:float,payable:bool,prepay:bool}
+     * @return array{amount:float,payable:bool,prepay:bool,cash_to_driver:bool}
      */
     private function paymentDue(Trip $trip): array
     {
@@ -219,21 +219,21 @@ class FareNegotiationController extends Controller
         $prepay = $trip->status === 'PAYMENT_PENDING' && $trip->driver_id !== null;
         if (\App\Models\ShuttleJourney::query()->where('trip_id', $trip->id)->exists()) {
             // Shuttle payments belong to each passenger booking, not the pool's trip.
-            return ['amount' => 0.0, 'payable' => false, 'prepay' => false];
+            return ['amount' => 0.0, 'payable' => false, 'prepay' => false, 'cash_to_driver' => false];
         }
-        $fare = (float) ($trip->final_fare ?? 0);
+        // Coupons count as paid, so a discount never comes back as a balance.
+        $balances = app(\App\Services\TripBalanceService::class);
+        $due = $balances->due($trip);
 
-        $paid = (float) \App\Models\Payment::query()
-            ->where('trip_id', $trip->id)
-            ->whereIn('status', ['SUCCESS', 'REFUNDED'])
-            ->sum('amount');
-
-        $due = round(max(0.0, $fare - $paid), 2);
+        // After a cash ride the rest is the driver's to collect in cash. The rider
+        // only gets an app payment once the driver says "Customer will pay online".
+        $cashToDriver = $balances->cashOwedToDriver($trip);
 
         return [
             'amount' => $due,
-            'payable' => $due > 0 && ($prepay || $trip->status === 'COMPLETED'),
+            'payable' => $due > 0 && !$cashToDriver && ($prepay || $trip->status === 'COMPLETED'),
             'prepay' => $prepay,
+            'cash_to_driver' => $cashToDriver,
         ];
     }
 
